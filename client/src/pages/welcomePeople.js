@@ -325,15 +325,32 @@ export function drawPerson(ctx, o) {
   ctx.beginPath(); ctx.ellipse(X(hx - 6.8), Y(hcy + 0.5), W(1.8), W(2.5), 0, 0, TAU); ctx.fill()
   // hair
   drawHair(ctx, o.hairStyle || 'short', hair, X, Y, W, hx, hcy, F)
-  // face features (brow + eyes), facing +x
-  ctx.fillStyle = 'rgba(40,26,18,0.55)'
-  ctx.beginPath(); ctx.ellipse(X(hx + 3.4), Y(hcy - 0.5), W(1.1), W(1.5), 0, 0, TAU); ctx.fill() // front eye
-  ctx.beginPath(); ctx.ellipse(X(hx + 0.2), Y(hcy - 0.5), W(1), W(1.4), 0, 0, TAU); ctx.fill() // far eye
-  ctx.strokeStyle = shade(skin, -30); ctx.lineWidth = W(0.8)
-  ctx.beginPath(); ctx.moveTo(X(hx + 5), Y(hcy + 2.5)); ctx.quadraticCurveTo(X(hx + 6.4), Y(hcy + 3.4), X(hx + 5.4), Y(hcy + 4.6)); ctx.stroke() // nose/jaw hint
-  // warm sun bounce on cheek
-  ctx.fillStyle = 'rgba(255,206,150,0.22)'
-  ctx.beginPath(); ctx.ellipse(X(hx + 4), Y(hcy + 2), W(2.4), W(2.2), 0, 0, TAU); ctx.fill()
+  // ── face (3/4 view, facing +x) ──
+  // The old eyes were ~1px at 55% opacity, so at landing-page scale every face
+  // read as a blank oval. These features are sized to stay legible small.
+  ctx.save()
+  ctx.lineCap = 'round'
+  // warm sun bounce on cheek (under the features)
+  ctx.fillStyle = 'rgba(255,190,150,0.28)'
+  ctx.beginPath(); ctx.ellipse(X(hx + 4.2), Y(hcy + 2.6), W(2.2), W(1.7), 0, 0, TAU); ctx.fill()
+  // eyes: near eye slightly larger (perspective), each with a catch-light
+  ctx.fillStyle = '#1c130d'
+  ctx.beginPath(); ctx.ellipse(X(hx + 3.7), Y(hcy - 0.4), W(1.15), W(1.45), 0, 0, TAU); ctx.fill()
+  ctx.beginPath(); ctx.ellipse(X(hx + 0.2), Y(hcy - 0.4), W(0.95), W(1.3), 0, 0, TAU); ctx.fill()
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'
+  ctx.beginPath(); ctx.arc(X(hx + 4.05), Y(hcy - 0.95), W(0.38), 0, TAU); ctx.fill()
+  ctx.beginPath(); ctx.arc(X(hx + 0.5), Y(hcy - 0.9), W(0.3), 0, TAU); ctx.fill()
+  // brows, tinted from the hair colour
+  ctx.strokeStyle = o.hairStyle === 'grey' ? '#9a9286' : shade(hair, 8); ctx.lineWidth = W(0.95)
+  ctx.beginPath(); ctx.moveTo(X(hx + 2.5), Y(hcy - 2.9)); ctx.quadraticCurveTo(X(hx + 3.9), Y(hcy - 3.5), X(hx + 5.2), Y(hcy - 3.0)); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(X(hx - 0.9), Y(hcy - 2.8)); ctx.quadraticCurveTo(X(hx + 0.2), Y(hcy - 3.3), X(hx + 1.3), Y(hcy - 2.9)); ctx.stroke()
+  // nose
+  ctx.strokeStyle = shade(skin, -40); ctx.lineWidth = W(0.75)
+  ctx.beginPath(); ctx.moveTo(X(hx + 5.3), Y(hcy - 0.3)); ctx.quadraticCurveTo(X(hx + 7.0), Y(hcy + 2.1), X(hx + 5.5), Y(hcy + 2.7)); ctx.stroke()
+  // soft smile
+  ctx.strokeStyle = 'rgba(96,42,32,0.8)'; ctx.lineWidth = W(0.8)
+  ctx.beginPath(); ctx.moveTo(X(hx + 2.3), Y(hcy + 4.4)); ctx.quadraticCurveTo(X(hx + 3.9), Y(hcy + 5.5), X(hx + 5.3), Y(hcy + 4.3)); ctx.stroke()
+  ctx.restore()
 
   // hat over hair
   if (o.hat && o.hat !== 'none') drawHat(ctx, o.hat, X, Y, W, hx, hcy, F)

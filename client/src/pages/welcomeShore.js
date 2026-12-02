@@ -62,11 +62,11 @@ const TOUCHPOINTS = [
     'into the net; sort and count the critters.',
     'Why: mayflies & stoneflies = clean water; only',
     'worms & leeches = trouble. A living test kit.'] },
-  { n: 6, x: 640, y: 552, title: 'MONITORING BUOY · LIVE', lines: [
+  { n: 6, x: 640, y: 552, title: 'MONITORING BUOY', lines: [
     'A moored sensor station logging 24/7.',
-    'pH 7.9 · 18.2 °C · DO 9.4 mg/L right now.',
-    'It streams every reading to the open network so',
-    'anyone can watch the lake between site visits.'] },
+    'It records temperature, pH and dissolved oxygen',
+    'around the clock, so the lake can be followed',
+    'between volunteer site visits.'] },
   { n: 7, x: 845, y: 505, title: 'RESEARCH SONDE', lines: [
     'A multi-probe instrument on a cable.',
     'The crew lowers it from surface to bottom,',
@@ -1297,17 +1297,17 @@ export const shoreScene = {
       ctx.strokeStyle = '#aebec4'; ctx.lineWidth = 0.8; ctx.strokeRect(-2, -1.5, 4, 11.5)
       ctx.restore()
 
-      // ── interpretive site marker with live readings (how a site reports) ──
+      // ── interpretive site marker ──
+      // Used to show invented "live" readings (pH 7.9, DO 9.4 mg/L…) that
+      // overflowed the box. Now an honest marker with no made-up numbers.
       ctx.save(); ctx.translate(548, shoreY(548) + 26)
       ctx.fillStyle = '#5d4326'; ctx.fillRect(-1.6, -2, 3.2, 30)
       ctx.fillStyle = '#16242e'; ctx.strokeStyle = 'rgba(124,196,234,0.7)'; ctx.lineWidth = 1.4
-      ctx.beginPath(); ctx.roundRect(-26, -34, 52, 30, 4); ctx.fill(); ctx.stroke()
-      ctx.fillStyle = '#7cc4ea'; ctx.font = '700 7px "DM Sans", system-ui'; ctx.fillText('SITE · ER-14', -21, -25)
-      const liveOn = (t % 2) < 1.4
-      ctx.fillStyle = liveOn ? '#7df5df' : '#2b6b60'; ctx.beginPath(); ctx.arc(20, -28, 1.8, 0, TAU); ctx.fill()
-      ctx.fillStyle = '#dceaf6'; ctx.font = '6px "DM Sans", system-ui'
-      ctx.fillText('pH 7.9   ' + (17 + (Math.sin(t) * 1.4)).toFixed(1) + '°C', -21, -16)
-      ctx.fillText('DO 9.4 mg/L   clarity 4.1 m', -21, -8)
+      ctx.beginPath(); ctx.roundRect(-31, -32, 62, 28, 4); ctx.fill(); ctx.stroke()
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#7cc4ea'; ctx.font = '700 6px "DM Sans", system-ui'; ctx.fillText('MONITORING SITE', 0, -22)
+      ctx.fillStyle = '#dceaf6'; ctx.font = '5.6px "DM Sans", system-ui'; ctx.fillText('Sampled by', 0, -14)
+      ctx.fillText('volunteers', 0, -8)
       ctx.restore()
 
       // helper: a researcher standing ankle-deep, water lapping their shins
