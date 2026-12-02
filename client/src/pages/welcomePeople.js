@@ -13,12 +13,22 @@
  */
 const TAU = Math.PI * 2
 
-function shade(hex, amt) {
-  const n = parseInt(hex.slice(1), 16)
-  const r = Math.max(0, Math.min(255, (n >> 16) + amt))
-  const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amt))
-  const b = Math.max(0, Math.min(255, (n & 255) + amt))
-  return `rgb(${r},${g},${b})`
+// Accepts '#rrggbb' OR 'rgb(r,g,b)'. It used to parse hex only, but the far
+// arm, far leg and far hand pass an already-shaded 'rgb(...)' colour back in,
+// which parsed to NaN -> 'rgb(NaN,NaN,NaN)' -> an invalid colour the browser
+// paints BLACK. That was the black "ball joints" on shoulders, the dark blob
+// hands and the black edges on legs.
+function shade(col, amt) {
+  let r, g, b
+  if (col[0] === '#') {
+    const n = parseInt(col.slice(1), 16)
+    r = n >> 16; g = (n >> 8) & 255; b = n & 255
+  } else {
+    const m = col.match(/\d+/g) || [0, 0, 0]
+    r = +m[0]; g = +m[1]; b = +m[2]
+  }
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v + amt)))
+  return `rgb(${c(r)},${c(g)},${c(b)})`
 }
 
 // palette presets — varied, cohesive sunset-friendly wardrobe
