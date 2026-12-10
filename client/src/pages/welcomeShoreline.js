@@ -7,9 +7,9 @@
  * the creek, turbidity, dissolved oxygen, conductivity, eDNA, a research
  * sonde, a mapping drone, a training station for new volunteers and more.
  *
- * A light "overwatch" layer tracks each activity: brackets, an acquisition
- * sweep, and a detail card on hover / tap (same field-protocol text as the
- * earlier scene).
+ * A light field-guide layer marks each activity: corner marks, a slow scan
+ * sweep, a detail card on hover / tap, an auto tour when idle and an
+ * "explored" counter (same field-protocol text as the earlier scene).
  *
  * Static layers are baked once; each frame draws one image plus the people,
  * water motion and HUD.
@@ -45,6 +45,8 @@ const SKIN = ['#8d5b3c', '#c98f66', '#e6b993', '#6a4128', '#f1caa6', '#a8704a']
 const HAIR = ['#1f1612', '#3f281a', '#6c4a2b', '#c9c2b6', '#2b1d15', '#8f5d30']
 
 // ── touch points (real monitoring methods) ────────────────────────────────
+const KIND = { m: 'FIELD METHOD', w: 'WILDLIFE INDICATOR', c: 'COMMUNITY' }
+const WILD = new Set([14, 19, 20, 21, 24]), COMM = new Set([13, 18, 22])
 const TP = [
   { n: 1, title: 'WATER CLARITY · SECCHI DISK', lines: ['What: how far light reaches into the water.', 'How: lower the black-&-white disk on a marked line', 'until it disappears — read the depth off the line.', 'Why: falling clarity signals an algae bloom or storm', 'runoff. No training needed but a steady hand.'] },
   { n: 2, title: 'DISSOLVED OXYGEN', lines: ['What: the oxygen fish and insects breathe.', 'How: snap a sealed glass ampoule under water and', 'match its colour against the reference chart.', 'Why: low oxygen warns of pollution, warm water or', 'rotting algae. (Adults handle the glass.)'] },
@@ -67,7 +69,10 @@ const TP = [
   { n: 19, title: 'AQUATIC PLANTS', lines: ['Weed beds are a living gauge.', 'Healthy native plants shelter fish fry and', 'oxygenate the water; a sudden algae takeover', 'or bare bottom both signal a problem.'] },
   { n: 20, title: 'CANADA GEESE', lines: ['Branta canadensis — abundant, and telling.', 'Big resident flocks can spike bacteria and', 'nutrients at popular beaches, so counts feed', 'straight into water-safety decisions.'] },
   { n: 21, title: 'PAINTED TURTLE', lines: ['Chrysemys picta, basking on a log.', 'Turtles need clean water, basking logs and', 'insect prey. They\'re slow to recover, so their', 'presence signals a shoreline left intact.'] },
-]
+  { n: 22, title: 'SHORELINE CLEANUP', lines: ['Litter is picked up and logged by type.', 'Tallies of plastics, cigarette butts and foam', 'feed national shoreline-litter datasets and', 'show where the trash is coming from.'] },
+  { n: 23, title: 'SAMPLES ON ICE', lines: ['A sample is only as good as its handling.', 'Bottles are labelled with site, date and time,', 'kept cold in a cooler and rushed to the lab —', 'bacteria tests have strict holding times.'] },
+  { n: 24, title: 'GREAT BLUE HERON', lines: ['Ardea herodias — a patient fish hunter.', 'Herons wade the shallows for small fish and', 'frogs; their nesting colonies are counted year', 'to year as a sign of healthy wetlands.'] },
+].map(tp => ({ ...tp, kind: WILD.has(tp.n) ? KIND.w : COMM.has(tp.n) ? KIND.c : KIND.m }))
 
 // ═══════════════════════════════════════════════════════════════════════════
 // PEOPLE — flat editorial figures. 100 units tall at s = 1, feet at origin,
@@ -273,7 +278,20 @@ const items = {
     ctx.fillStyle = 'rgba(236,232,220,0.7)'; ctx.beginPath(); ctx.moveTo(ex, ey - 12); ctx.quadraticCurveTo(ex - 16, ey + 2, ex - 4, ey + 16); ctx.lineTo(ex + 2, ey + 12); ctx.closePath(); ctx.fill()
     ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(ex, ey - 13); ctx.lineTo(ex + 1, ey + 13); ctx.stroke()
   },
-  laptop: (ctx, { AF }) => { },
+  picker: (ctx, { AF, AB }) => {
+    const [hx, hy] = AF[2]
+    ctx.strokeStyle = '#7a8a94'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + 20, -1); ctx.stroke()
+    ctx.strokeStyle = '#2a2f36'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(hx + 18, -4); ctx.lineTo(hx + 24, 0); ctx.moveTo(hx + 21, -5); ctx.lineTo(hx + 26, -2); ctx.stroke()
+    const [bx, by] = AB[2]
+    ctx.fillStyle = 'rgba(236,240,244,0.92)'; ctx.beginPath(); ctx.moveTo(bx - 4, by); ctx.lineTo(bx + 4, by); ctx.quadraticCurveTo(bx + 10, by + 14, bx + 6, by + 22); ctx.lineTo(bx - 6, by + 22); ctx.quadraticCurveTo(bx - 10, by + 14, bx - 4, by); ctx.fill()
+    ctx.fillStyle = 'rgba(60,140,90,0.5)'; ctx.fillRect(bx - 5, by + 12, 10, 7)
+  },
+  cooler: (ctx, { AF }) => {
+    const [hx, hy] = AF[2]
+    ctx.fillStyle = '#d24a2a'; ctx.beginPath(); ctx.roundRect(hx - 10, hy + 1, 22, 15, 2.5); ctx.fill()
+    ctx.fillStyle = '#f4f2ec'; ctx.fillRect(hx - 10, hy + 1, 22, 4)
+    ctx.strokeStyle = '#3a3a3a'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(hx - 3, hy + 1); ctx.lineTo(hx, hy - 1); ctx.lineTo(hx + 4, hy + 1); ctx.stroke()
+  },
 }
 
 // ── animals, craft, props ─────────────────────────────────────────────────
@@ -292,6 +310,37 @@ function goose(ctx, x, y, s, face, t, ph) {
   const hx = graze ? 23 : 16, hy = graze ? -2 : -33
   ctx.fillStyle = '#1a1a1a'; ctx.beginPath(); ctx.ellipse(hx, hy, 4.4, 3.2, graze ? 1.2 : 0, 0, TAU); ctx.fill()
   ctx.fillStyle = '#f2f0ea'; ctx.beginPath(); ctx.ellipse(hx - 0.6, hy + (graze ? -1 : 1), 1.6, 2, 0, 0, TAU); ctx.fill()
+  ctx.restore()
+}
+function heron(ctx, x, y, s, t) {
+  // standing in the shallows; every few seconds a quick strike at a fish
+  const k = (t % 7.5) / 7.5, strike = k > 0.9 ? Math.sin((k - 0.9) / 0.1 * Math.PI) : 0
+  ctx.save(); ctx.translate(x, y); ctx.scale(-s, s)
+  ctx.strokeStyle = '#4c5560'; ctx.lineWidth = 2; ctx.lineCap = 'round'
+  ctx.beginPath(); ctx.moveTo(-2, -32); ctx.lineTo(-4, 0); ctx.moveTo(2, -32); ctx.lineTo(4, -1); ctx.stroke()
+  ctx.fillStyle = '#7f93a6'; ctx.beginPath(); ctx.ellipse(0, -40, 17, 8.5, -0.4, 0, TAU); ctx.fill()
+  ctx.fillStyle = '#5f7488'; ctx.beginPath(); ctx.ellipse(-4, -42, 13, 5.5, -0.45, 0, TAU); ctx.fill()
+  ctx.beginPath(); ctx.moveTo(-14, -34); ctx.lineTo(-24, -28); ctx.lineTo(-12, -31); ctx.fill()
+  const hx = 14 + strike * 12, hy = -70 + strike * 40
+  ctx.strokeStyle = '#a9b8c6'; ctx.lineWidth = 4.2
+  ctx.beginPath(); ctx.moveTo(11, -45); ctx.quadraticCurveTo(4 + strike * 10, -60 + strike * 12, hx, hy); ctx.stroke()
+  ctx.fillStyle = '#e9eef2'; ctx.beginPath(); ctx.ellipse(hx, hy, 5, 3.6, 0, 0, TAU); ctx.fill()
+  ctx.strokeStyle = '#1e2328'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(hx - 1, hy - 2.4); ctx.lineTo(hx - 12, hy - 5); ctx.stroke()
+  ctx.fillStyle = '#d9b44a'; ctx.beginPath(); ctx.moveTo(hx + 3, hy - 1.6); ctx.lineTo(hx + 19, hy + 1 + strike * 6); ctx.lineTo(hx + 3, hy + 1.6); ctx.fill()
+  ctx.restore()
+  waterLine(ctx, x, y, 12 * s, t)
+}
+function kayak(ctx, x, y, s, t) {
+  ctx.save(); ctx.translate(x, y + Math.sin(t * 1.4) * 0.6); ctx.scale(s, s)
+  ctx.fillStyle = 'rgba(20,60,80,0.18)'; ctx.beginPath(); ctx.ellipse(0, 3, 50, 3.5, 0, 0, TAU); ctx.fill()
+  ctx.fillStyle = '#2a3a4a'; ctx.beginPath(); ctx.roundRect(-6, -30, 12, 22, 5); ctx.fill()
+  ctx.fillStyle = '#c98f66'; ctx.beginPath(); ctx.arc(1, -36, 6, 0, TAU); ctx.fill()
+  ctx.fillStyle = '#f2c230'; ctx.beginPath(); ctx.ellipse(1, -40, 6.4, 3, 0, Math.PI, TAU); ctx.fill()
+  const a = Math.sin(t * 2.6) * 0.75
+  ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(Math.cos(a) * -26, -18 + Math.sin(a) * 14); ctx.lineTo(Math.cos(a) * 26, -18 - Math.sin(a) * 14); ctx.stroke()
+  ctx.fillStyle = '#e04a2a'
+  for (const sg of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sg * Math.cos(a) * 28, -18 - sg * Math.sin(a) * 15, 4.5, 2.2, -sg * a, 0, TAU); ctx.fill() }
+  ctx.fillStyle = '#e8732a'; ctx.beginPath(); ctx.moveTo(-48, -8); ctx.quadraticCurveTo(0, 2, 48, -8); ctx.quadraticCurveTo(0, -14, -48, -8); ctx.fill()
   ctx.restore()
 }
 function boatResearch(ctx, x, y, s, t) {
@@ -410,27 +459,32 @@ function brackets(ctx, x, y, r, len) {
 function cutRect(ctx, x, y, w, h, k) {
   ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w - k, y); ctx.lineTo(x + w, y + k); ctx.lineTo(x + w, y + h); ctx.lineTo(x + k, y + h); ctx.lineTo(x, y + h - k); ctx.closePath()
 }
-function targetCard(ctx, tp, x, y) {
+function infoCard(ctx, tp, x, y, A, prog, avoid) {
   ctx.save()
   ctx.font = '500 15px "DM Sans", system-ui, sans-serif'
   let w = 0; for (const l of tp.lines) w = Math.max(w, ctx.measureText(l).width)
   ctx.font = '700 17px "DM Sans", system-ui, sans-serif'; w = Math.max(w, ctx.measureText(tp.title).width)
   w += 44
   const h = 70 + tp.lines.length * 21
-  const cx = clamp(x + 30, 100, VW - w - 100), cy = clamp(y - h - 28, 90, VH - h - 30)
+  // A = the area the card may use; avoid = the page's text panel
+  const k = Math.min(1, (A.x1 - A.x0) / w, (A.y1 - A.y0) / h)
+  let cx = clamp(x + 30, A.x0, A.x1 - w * k), cy = clamp(y - h * k - 28, A.y0, A.y1 - h * k)
+  if (avoid && cx < avoid.x1 && cy < avoid.y1) cx = Math.min(avoid.x1 + 12, A.x1 - w * k)
   ctx.strokeStyle = `rgba(${MG},0.8)`; ctx.lineWidth = 1.2
-  const lx = clamp(x, cx + 10, cx + w - 10)
-  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx, cy + h + 10); ctx.lineTo(lx, cy + h); ctx.stroke()
+  const lx = clamp(x, cx + 10, cx + w * k - 10), by = y > cy + h * k ? cy + h * k : cy
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx, by); ctx.stroke()
+  ctx.translate(cx, cy); ctx.scale(k, k); ctx.translate(-cx, -cy)
   ctx.fillStyle = 'rgba(7,10,26,0.92)'; ctx.strokeStyle = `rgba(${CY},0.75)`; ctx.lineWidth = 1.3
   cutRect(ctx, cx, cy, w, h, 14); ctx.fill(); ctx.stroke()
   ctx.fillStyle = `rgb(${MG})`; ctx.fillRect(cx, cy, 4, h - 14)
   ctx.fillStyle = `rgba(${CY},0.12)`; ctx.fillRect(cx + 4, cy, w - 18, 22)
   ctx.font = `700 10.5px ${MONO}`; ctx.fillStyle = `rgb(${MG})`
-  ctx.fillText(`TARGET ${String(tp.n).padStart(2, '0')} // LOCKED`, cx + 20, cy + 15)
+  ctx.fillText(`${tp.kind} · ${String(tp.n).padStart(2, '0')}`, cx + 20, cy + 15)
   ctx.font = '700 17px "DM Sans", system-ui, sans-serif'; ctx.fillStyle = `rgb(${CY})`
   ctx.fillText(tp.title, cx + 20, cy + 46)
   ctx.font = '500 15px "DM Sans", system-ui, sans-serif'; ctx.fillStyle = '#e2e8fa'
   tp.lines.forEach((l, i) => ctx.fillText(l, cx + 20, cy + 70 + i * 21))
+  if (prog >= 0) { ctx.fillStyle = `rgba(${CY},0.25)`; ctx.fillRect(cx + 4, cy + h - 3, w - 18, 3); ctx.fillStyle = `rgb(${CY})`; ctx.fillRect(cx + 4, cy + h - 3, (w - 18) * clamp(prog, 0, 1), 3) }
   ctx.restore()
 }
 
@@ -565,7 +619,19 @@ export const shorelineScene = {
       P({ id: 181, x: 470, y: 824, face: -1, pose: 'sit', top: '#2f6c9a', pants: '#30424e', skin: 2, hair: 1, hairStyle: 'short', arms: () => ({ b: [0.7, 1.4], f: [0.6, 1.3] }), item: items.clip, nod: 1.5 }),
     ]
     const geese = [[262, 712, 1], [300, 724, -1], [330, 706, 1], [214, 730, 1], [356, 734, -1]].map(([x, y, f]) => ({ x, y, f, ph: rnd() * TAU }))
-    return { bg: bake(rnd), people, geese, active: null, acq: new Float32Array(TP.length).fill(-99), clouds: [[200, 90, 1], [760, 60, 0.8], [1340, 120, 1.1]] }
+    // volunteers on the move: walk a path, pause at each end, walk back
+    const walkers = [
+      // 22 shoreline cleanup — litter picker + bag, stops to pick up
+      { id: 22, a: [96, 668], b: [430, 652], v: 22, ph: 3, item: items.picker, top: '#2f8a5a', pants: '#30424e', vest: '#c6f03a', skin: 3, hair: 2, hairStyle: 'pony', hat: 'sun', hatCol: '#d9c08c', bendAtStop: true },
+      // 23 samples on ice — carrying the cooler from the dock to the station
+      { id: 23, a: [1112, 606], b: [1046, 704], v: 16, ph: 0, item: items.cooler, top: '#2a5d8a', pants: '#3a3a3a', skin: 1, hair: 0, hat: 'cap', hatCol: '#7a2e2e' },
+    ]
+    return {
+      bg: bake(rnd), people, geese, walkers, active: null,
+      acq: new Float32Array(TP.length).fill(-99), seen: new Set(),
+      tour: { i: -1, at: -99 }, hoverSince: { i: null, t: 0 },
+      clouds: [[200, 90, 1], [760, 60, 0.8], [1340, 120, 1.1]],
+    }
   },
 
   draw(ctx, t, dt, s, env) {
@@ -614,6 +680,21 @@ export const shorelineScene = {
     const pos = {}
     boatResearch(ctx, 1040, 372, 0.62, t); pos[7] = { x: 1000, y: 380, r: 46 }
     buoy(ctx, 824, 418, 0.72, t); pos[6] = { x: 824, y: 400, r: 30 }
+    kayak(ctx, ((t * 9 + 300) % (VW + 200)) - 100, 338, 0.42, t)
+    { // a fish jumps somewhere on the lake every few seconds
+      const n = Math.floor(t / 5), u = (t % 5) / 1.1
+      const fx = 640 + ((n * 733) % 760), fy = 392 + ((n * 197) % 80)
+      if (u < 1) {
+        const x = fx + (u - 0.5) * 44, y = fy - Math.sin(u * Math.PI) * 26, ang = Math.atan2(-Math.cos(u * Math.PI) * 26 * Math.PI, 44)
+        ctx.save(); ctx.translate(x, y); ctx.rotate(ang)
+        ctx.fillStyle = '#b9c6cc'; ctx.beginPath(); ctx.ellipse(0, 0, 7, 2.6, 0, 0, TAU); ctx.fill()
+        ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-11, -3); ctx.lineTo(-11, 3); ctx.fill(); ctx.restore()
+      }
+      for (const [rx, k] of [[fx - 22, u], [fx + 22, u - 1]]) if (k > 0 && k < 1.4) {
+        ctx.strokeStyle = `rgba(255,255,255,${(0.8 * (1 - k / 1.4)).toFixed(3)})`; ctx.lineWidth = 1.2
+        ctx.beginPath(); ctx.ellipse(rx, fy, 4 + k * 16, 1.2 + k * 3.4, 0, 0, TAU); ctx.stroke()
+      }
+    }
     {
       const cx = 700 + Math.sin(t * 0.1) * 18, cy = 452
       const an = { x: cx + 6, y: cy - 6, s: 0.5, face: 1, pose: 'sit', top: '#3b7a4e', pants: '#30424e', skin: 2, hair: 1, hat: 'cap', hatCol: '#5a3a2a', noShadow: true, ph: 1, arms: () => ({ b: [0.9, 0.6], f: [1.2, 0.3] }) }
@@ -626,7 +707,14 @@ export const shorelineScene = {
       pos[15] = { x: cx + 10, y: cy - 16, r: 34 }
     }
     { const lx = 1250 + Math.sin(t * 0.08) * 40; loon(ctx, lx, 438, 0.9, t); pos[14] = { x: lx + 4, y: 428, r: 24 } }
+    heron(ctx, 1132, 550, 0.68, t); pos[24] = { x: 1132, y: 524, r: 26 }
     reeds(ctx, 1240, 566, 0.9, t, 11); reeds(ctx, 1186, 572, 0.75, t, 7); pos[19] = { x: 1222, y: 540, r: 36 }
+    for (let i = 0; i < 3; i++) { // dragonflies over the weed bed
+      const x = 1214 + Math.sin(t * 1.3 + i * 2.1) * 46 + Math.sin(t * 3.7 + i) * 6, y = 498 + Math.sin(t * 1.9 + i * 3) * 20
+      ctx.fillStyle = 'rgba(230,245,255,0.6)'; const fl = Math.abs(Math.sin(t * 40 + i)) * 2 + 1
+      ctx.beginPath(); ctx.ellipse(x - 1, y - fl, 5, 1.6, -0.3, 0, TAU); ctx.ellipse(x + 2, y - fl, 5, 1.6, 0.3, 0, TAU); ctx.fill()
+      ctx.strokeStyle = i ? '#1f6f8b' : '#3a7a2a'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 5, y); ctx.stroke()
+    }
     { ctx.save(); ctx.translate(1342, 548); ctx.fillStyle = '#2e4a32'; ctx.beginPath(); ctx.ellipse(0, -4, 11, 5.5, 0, Math.PI, TAU); ctx.fill(); ctx.fillStyle = '#c8a030'; ctx.fillRect(-10, -4.5, 20, 1.4); ctx.fillStyle = '#3a4a2a'; ctx.beginPath(); ctx.arc(12, -5, 3, 0, TAU); ctx.fill(); ctx.restore(); pos[21] = { x: 1342, y: 548, r: 22 } }
 
     // drone survey with a scan cone down to the water
@@ -648,6 +736,9 @@ export const shorelineScene = {
       ctx.fillStyle = '#2a2e34'; ctx.fillRect(-20, -47, 26, 3)
       ctx.fillStyle = `rgba(${CY},0.8)`; ctx.save(); ctx.translate(-2, -45); ctx.rotate(-0.25); ctx.fillRect(-16.6, -19, 1.4, 17); ctx.restore()
       ctx.fillStyle = '#d24a2a'; ctx.beginPath(); ctx.roundRect(10, -58, 22, 14, 2); ctx.fill()
+      ctx.save(); ctx.translate(-2, -45); ctx.rotate(-0.25)
+      for (let k = 0; k < 4; k++) { const w = 2 + 8 * ((Math.sin(t * 2 + k * 1.7) + 1) / 2); ctx.fillStyle = 'rgba(122,245,255,0.75)'; ctx.fillRect(-15, -17 + k * 4, w * 0.12, 1.4) }
+      ctx.restore()
       ctx.fillStyle = '#9aa5ad'; ctx.fillRect(-46, -120, 2.4, 120)
       const on = (t % 1.6) < 0.2; ctx.fillStyle = on ? '#7af5ff' : '#2a6a74'; ctx.beginPath(); ctx.arc(-44.8, -122, 3.4, 0, TAU); ctx.fill()
       if (on) { ctx.strokeStyle = `rgba(${CY},0.5)`; ctx.lineWidth = 1.2; for (let k = 1; k < 3; k++) { ctx.beginPath(); ctx.arc(-44.8, -122, 6 * k, -1.2, -0.2); ctx.stroke(); ctx.beginPath(); ctx.arc(-44.8, -122, 6 * k, Math.PI + 0.2, Math.PI + 1.2); ctx.stroke() } }
@@ -666,7 +757,24 @@ export const shorelineScene = {
     pos[20] = { x: 286, y: 706, r: 64 }
 
     // people, painted far → near; waders get water over their legs
-    const order = s.people.slice().sort((a, b) => a.y - b.y)
+    const moving = s.walkers.map(w => {
+      const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), T = L / w.v, PAUSE = 2.6, P = 2 * T + 2 * PAUSE
+      const m = (t + w.ph * 7) % P
+      let u, dir = 1, go = true
+      if (m < T) u = m / T
+      else if (m < T + PAUSE) { u = 1; go = false }
+      else if (m < 2 * T + PAUSE) { u = 1 - (m - T - PAUSE) / T; dir = -1 }
+      else { u = 0; go = false; dir = -1 }
+      const x = lerp(w.a[0], w.b[0], u), y = lerp(w.a[1], w.b[1], u)
+      const face = Math.sign(w.b[0] - w.a[0]) * dir || 1
+      const wp = m * w.v * 0.12
+      const bend = !go && w.bendAtStop
+      const fig = { ...w, x, y, s: sc(y), face, walk: go ? wp : null, pose: bend ? 'bend' : 'stand',
+        arms: () => go ? { b: [Math.sin(wp) * 0.38, 0.3], f: [w.item === items.cooler ? 0.08 : 0.5, 0.1] } : bend ? { b: [0.4, 0.3], f: [0.9, 0.1] } : { b: [0.1, 0.3], f: [0.15, 0.1] } }
+      pos[w.id] = { x, y: y - 55 * fig.s, r: 40 * fig.s }
+      return fig
+    })
+    const order = s.people.concat(moving).sort((a, b) => a.y - b.y)
     for (const pr of order) {
       if (pr.id === 13) { tent(ctx, 745, 812, sc(812)); table(ctx, 712, 806, sc(806), 96); kitOnTable(ctx, 712, 806, sc(806), t) }
       if (pr.id === 18) bench(ctx, 437, 826, sc(826))
@@ -679,11 +787,12 @@ export const shorelineScene = {
         waterLine(ctx, pr.x, wy, 15 * pr.s, t + pr.ph)
       } else figure(ctx, pr, t)
     }
-    // people target positions
+    // people: where each activity's marker sits
     const at = (id, dy = 55, r = 40) => { const pr = s.people.find(q => q.id === id); return { x: pr.x, y: pr.y - dy * pr.s, r: r * pr.s } }
     Object.assign(pos, { 1: at(1, 40), 9: at(9), 12: at(12, 36), 3: at(3), 2: at(2), 4: at(4), 17: at(17), 5: at(5, 50, 50), 16: at(16), 13: { x: 745, y: 740, r: 84 }, 18: { x: 437, y: 780, r: 60 } })
 
-    // ═══ OVERWATCH HUD ═══
+    // ═══ FIELD-GUIDE LAYER ═══
+    const v = env.view || { x0: 0, y0: 0, x1: VW, y1: VH }, narrow = v.x1 - v.x0 < 900
     const tps = TP.map(tp => ({ tp, ...(pos[tp.n] || { x: -999, y: -999, r: 0 }) }))
     // uplinks to the data station
     {
@@ -694,7 +803,7 @@ export const shorelineScene = {
       links.forEach((n, i) => { const q = pos[n], u = (t * 0.3 + i * 0.37) % 1; ctx.fillStyle = `rgba(${CY},${(0.95 * Math.sin(u * Math.PI)).toFixed(3)})`; ctx.fillRect(lerp(q.x, st.x, u) - 1.6, lerp(q.y, st.y, u) - 1.6, 3.2, 3.2) })
       ctx.restore()
     }
-    // acquisition sweep
+    // slow scan sweep: each activity lights up as it passes
     const SW = 11, swx = ((t % SW) / SW) * (VW + 300) - 150
     { const g = ctx.createLinearGradient(swx - 160, 0, swx, 0); g.addColorStop(0, `rgba(${CY},0)`); g.addColorStop(1, `rgba(${CY},0.06)`); ctx.fillStyle = g; ctx.fillRect(swx - 160, 0, 160, VH); ctx.fillStyle = `rgba(${CY},0.28)`; ctx.fillRect(swx - 0.6, 0, 1.2, VH) }
     tps.forEach((q, i) => { if (Math.abs(q.x - swx) < 6) s.acq[i] = t })
@@ -707,10 +816,27 @@ export const shorelineScene = {
     }
     let hover = null
     if (p.inside) { let best = HIT * HIT; tps.forEach((q, i) => { const d2 = (p.x - q.x) ** 2 + (p.y - q.y) ** 2; if (d2 < best) { best = d2; hover = i } }) }
+    if (hover !== s.hoverSince.i) s.hoverSince = { i: hover, t }
+    else if (hover != null && t - s.hoverSince.t > 0.5) s.seen.add(hover)
+    if (s.active != null) s.seen.add(s.active)
+    // auto tour: when nobody is exploring, step through what's on screen
+    const idle = s.active == null && hover == null && (!p.inside || performance.now() - (p.moved || 0) > 6000)
+    const TOUR = 5.5
+    if (!idle) s.tour.i = -1
+    else if (s.tour.i < 0 || t - s.tour.at > TOUR) {
+      const onScreen = (q) => q.x > v.x0 + 50 && q.x < v.x1 - 50 && q.y > v.y0 + 90 && q.y < v.y1 - 60 && !(narrow ? q.y < v.y0 + 500 : (q.x < 680 && q.y < 480))
+      const cand = tps.map((q, i) => i).filter(i => onScreen(tps[i]))
+      if (cand.length) {
+        const unseen = cand.filter(i => !s.seen.has(i)), pool = unseen.length ? unseen : cand
+        const k = pool.findIndex(i => i > s.tour.i)
+        s.tour = { i: pool[k < 0 ? 0 : k], at: t }
+        s.seen.add(s.tour.i)
+      }
+    }
     // brackets + labels
     ctx.save()
     tps.forEach((q, i) => {
-      const since = t - s.acq[i], on = i === hover || i === s.active, lit = since < 3.2, flash = since < 0.35
+      const since = t - s.acq[i], on = i === hover || i === s.active || i === s.tour.i, lit = since < 1.8, flash = since < 0.35
       const r = Math.max(14, q.r) * (on ? 1 + 0.06 * Math.sin(t * 6) : 1)
       ctx.strokeStyle = on || flash ? `rgba(${MG},0.95)` : `rgba(${CY},${lit ? 0.95 : 0.55})`
       ctx.lineWidth = on ? 2 : 1.4
@@ -719,8 +845,8 @@ export const shorelineScene = {
       const id = String(q.tp.n).padStart(2, '0')
       ctx.fillStyle = 'rgba(7,10,26,0.7)'; ctx.fillRect(q.x + r + 2, q.y - r - 1, 16, 12)
       ctx.fillStyle = on ? `rgb(${MG})` : `rgb(${CY})`; ctx.fillText(id, q.x + r + 4, q.y - r + 8.5)
-      if ((lit || on) && i !== s.active) {
-        const a = on ? 1 : Math.min(1, (3.2 - since) / 0.6)
+      if ((lit || on) && i !== s.active && i !== s.tour.i && i !== hover) {
+        const a = on ? 1 : Math.min(1, (1.8 - since) / 0.5)
         ctx.font = `700 11px ${MONO}`
         const w = ctx.measureText(q.tp.title).width + 16, lx = q.x + r + 2, ly = q.y - r - 20
         ctx.globalAlpha = a
@@ -731,16 +857,14 @@ export const shorelineScene = {
       }
     })
     ctx.restore()
-    // reticle
+    // soft focus ring under the pointer (snaps to the nearest activity)
     if (p.inside) {
-      const lock = hover != null ? tps[hover] : null
-      const rx = lock ? lock.x : p.x, ry = lock ? lock.y : p.y
+      const near = hover != null ? tps[hover] : null
+      const rx = near ? near.x : p.x, ry = near ? near.y : p.y
       ctx.save()
-      ctx.strokeStyle = `rgba(${CY},0.16)`; ctx.lineWidth = 1
-      ctx.beginPath(); ctx.moveTo(0, ry); ctx.lineTo(VW, ry); ctx.moveTo(rx, 0); ctx.lineTo(rx, VH); ctx.stroke()
-      ctx.translate(rx, ry); ctx.rotate(t * 0.8)
-      ctx.strokeStyle = lock ? `rgba(${MG},0.9)` : `rgba(${CY},0.8)`; ctx.lineWidth = 1.4
-      for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(0, 0, 15, k * Math.PI / 2 + 0.25, k * Math.PI / 2 + 1.3); ctx.stroke() }
+      ctx.strokeStyle = near ? `rgba(${MG},0.85)` : `rgba(${CY},0.7)`; ctx.lineWidth = 1.6
+      ctx.beginPath(); ctx.arc(rx, ry, 13 + Math.sin(t * 4) * 1.5, 0, TAU); ctx.stroke()
+      ctx.fillStyle = near ? `rgba(${MG},0.9)` : `rgba(${CY},0.8)`; ctx.beginPath(); ctx.arc(rx, ry, 2.2, 0, TAU); ctx.fill()
       ctx.restore()
     }
     // uplink trail ("Enter the platform")
@@ -757,18 +881,25 @@ export const shorelineScene = {
         ctx.beginPath(); ctx.arc(bu.x, bu.y, 14 + q * 80, 0, TAU); ctx.stroke()
       } else trailT = -1
     }
-    // sector readout
+    // field-guide panel: what's here + how much you've explored
+    const hy = narrow ? v.y1 - 80 - 110 : v.y0 + 92
     {
-      const hx = VW - 470, hy = 92
-      ctx.fillStyle = 'rgba(7,10,26,0.78)'; ctx.strokeStyle = `rgba(${CY},0.5)`; ctx.lineWidth = 1
-      cutRect(ctx, hx, hy, 300, 62, 10); ctx.fill(); ctx.stroke()
-      ctx.fillStyle = `rgb(${MG})`; ctx.fillRect(hx, hy, 3, 52)
-      ctx.font = `700 11px ${MONO}`; ctx.fillText('OVERWATCH // SHORELINE', hx + 14, hy + 19)
-      ctx.fillStyle = '#d6def6'; ctx.font = `600 11px ${MONO}`; ctx.fillText(`${TP.length} MONITORING METHODS TRACKED`, hx + 14, hy + 36)
-      ctx.fillStyle = '#9aa6d2'; ctx.fillText('HOVER OR TAP A TARGET', hx + 14, hy + 52)
+      const W = 300, H = 80
+      const hx = narrow ? (v.x0 + v.x1 - W) / 2 : v.x1 - W - 50
+      ctx.fillStyle = 'rgba(7,10,26,0.8)'; ctx.strokeStyle = `rgba(${CY},0.5)`; ctx.lineWidth = 1
+      cutRect(ctx, hx, hy, W, H, 10); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = `rgb(${MG})`; ctx.fillRect(hx, hy, 3, H - 10)
+      ctx.font = `700 11px ${MONO}`; ctx.fillText('FIELD GUIDE // SHORELINE', hx + 14, hy + 19)
+      ctx.fillStyle = '#d6def6'; ctx.font = `600 11px ${MONO}`
+      ctx.fillText(`${String(s.seen.size).padStart(2, '0')} / ${TP.length} EXPLORED`, hx + 14, hy + 37)
+      const segW = (W - 28) / TP.length
+      for (let i = 0; i < TP.length; i++) { ctx.fillStyle = s.seen.has(i) ? `rgb(${CY})` : 'rgba(120,140,190,0.25)'; ctx.fillRect(hx + 14 + i * segW, hy + 45, segW - 2, 5) }
+      ctx.fillStyle = '#9aa6d2'
+      ctx.fillText(s.seen.size === TP.length ? 'ALL ACTIVITIES EXPLORED' : s.tour.i >= 0 ? 'AUTO TOUR · HOVER TO TAKE OVER' : 'HOVER OR TAP ANYONE', hx + 14, hy + 68)
     }
-    const show = s.active != null ? s.active : hover
-    if (show != null) targetCard(ctx, tps[show].tp, tps[show].x, tps[show].y)
+    const show = s.active != null ? s.active : hover != null ? hover : s.tour.i >= 0 ? s.tour.i : null
+    const area = narrow ? { x0: v.x0 + 10, y0: v.y0 + 490, x1: v.x1 - 10, y1: hy - 12 } : { x0: v.x0 + 20, y0: v.y0 + 80, x1: v.x1 - 64, y1: v.y1 - 30 }
+    if (show != null) infoCard(ctx, tps[show].tp, tps[show].x, tps[show].y, area, show === s.tour.i && hover == null && s.active == null ? (t - s.tour.at) / TOUR : -1, narrow ? null : { x1: 680, y1: 480 })
   },
 }
 
