@@ -305,6 +305,7 @@ function cutRect(ctx, x, y, w, h, k) {
   ctx.closePath()
 }
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
+const FUT = '"Orbitron", "DM Sans", system-ui, sans-serif'
 
 function speciesBubble(ctx, c, x, y, alpha) {
   const st = STATUS[c.status]
@@ -312,7 +313,7 @@ function speciesBubble(ctx, c, x, y, alpha) {
   ctx.font = '700 20px "DM Sans", system-ui, sans-serif'
   let w = ctx.measureText(c.name).width
   ctx.font = 'italic 15px Georgia, serif'; w = Math.max(w, ctx.measureText(c.latin).width)
-  ctx.font = `700 11px ${MONO}`; w = Math.max(w, ctx.measureText(`BIOSCAN // ${st.label}`).width + 10)
+  ctx.font = `700 11px ${MONO}`; w = Math.max(w, ctx.measureText(`SPECIES LOG // ${st.label}`).width + 10)
   ctx.font = '400 17px "DM Sans", system-ui, sans-serif'
   for (const l of c.lines) w = Math.max(w, ctx.measureText(l).width)
   w += 48
@@ -329,7 +330,7 @@ function speciesBubble(ctx, c, x, y, alpha) {
   // header strip
   ctx.fillStyle = `${st.c}22`; ctx.fillRect(cx + 4, cy, w - 20, 24)
   ctx.fillStyle = st.c; ctx.font = `700 11px ${MONO}`
-  ctx.fillText(`BIOSCAN // ${st.label}`, cx + 22, cy + 16)
+  ctx.fillText(`SPECIES LOG // ${st.label}`, cx + 22, cy + 16)
   ctx.fillStyle = '#f4f8ff'; ctx.font = '700 20px "DM Sans", system-ui, sans-serif'
   ctx.fillText(c.name, cx + 22, cy + 50)
   ctx.fillStyle = '#a6a9d8'; ctx.font = 'italic 15px Georgia, serif'
@@ -627,8 +628,6 @@ export const underScene = {
         ctx.save(); ctx.globalCompositeOperation = 'lighter'
         glow(ctx, h.x, h.y, br * 1.25, `${st.c}33`, `${st.c}00`)
         ctx.restore()
-        ctx.strokeStyle = `${st.c}99`; ctx.lineWidth = 1.2
-        ctx.beginPath(); ctx.arc(h.x, h.y, br, 0, TAU); ctx.stroke()
         // first sighting: a ripple spreads out + "NEW SPECIES"
         if (s.lock && s.lock.id === c.id && s.lock.t < 1.4) {
           const q = Math.min(1, s.lock.t / 1.2)
@@ -714,9 +713,8 @@ export const underScene = {
       ctx.save(); ctx.globalCompositeOperation = 'lighter'
       glow(ctx, h.x, h.y, 16, `${col}66`, `${col}00`)
       ctx.restore()
-      ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.2
-      ctx.globalAlpha = 0.5 + pulse * 0.4; ctx.beginPath(); ctx.arc(h.x, h.y, 7, 0, TAU); ctx.stroke()
-      ctx.globalAlpha = 0.35 * (1 - pulse); ctx.beginPath(); ctx.arc(h.x, h.y, 7 + pulse * 12, 0, TAU); ctx.stroke()
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'
+      glow(ctx, h.x, h.y, 10 + pulse * 14, `${col}${Math.round(40 + (1 - pulse) * 60).toString(16)}`, `${col}00`)
       ctx.restore()
       ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(h.x, h.y, 2, 0, TAU); ctx.fill()
     }
@@ -730,8 +728,8 @@ export const underScene = {
       ctx.fillStyle = 'rgba(5,4,20,0.72)'; ctx.strokeStyle = 'rgba(0,240,255,0.5)'; ctx.lineWidth = 1
       cutRect(ctx, hx, hy, hw, hh, 12); ctx.fill(); ctx.stroke()
       ctx.fillStyle = '#ff3ecd'; ctx.fillRect(hx, hy, 3, hh - 12)
-      ctx.font = `700 11px ${MONO}`; ctx.fillStyle = '#ff3ecd'
-      ctx.fillText('SUB-01 // BIOSCAN', hx + 16, hy + 20)
+      ctx.font = `700 11px ${FUT}`; ctx.fillStyle = '#ff3ecd'
+      ctx.fillText('SPECIES LOG', hx + 16, hy + 20)
       ctx.fillStyle = '#7b86b8'; ctx.fillText(`${String(got).padStart(2, '0')} / ${total} SPECIES`, hx + hw - 128, hy + 20)
       for (let i = 0; i < total; i++) {
         ctx.fillStyle = i < got ? '#00f0ff' : 'rgba(0,240,255,0.14)'
@@ -739,7 +737,7 @@ export const underScene = {
       }
       ctx.font = `600 12px ${MONO}`
       ctx.fillStyle = s.scanFlash > 0 ? `rgba(0,240,255,${(0.5 + s.scanFlash * 0.5).toFixed(3)})` : '#a6b2dc'
-      const msg = got === 0 ? 'STEER INTO THE DARK TO SCAN' : got === total ? 'CATALOGUE COMPLETE' : `NEW: ${s.scanLast.toUpperCase()}`
+      const msg = got === 0 ? 'STEER INTO THE DARK TO DISCOVER' : got === total ? 'CATALOGUE COMPLETE' : `NEW: ${s.scanLast.toUpperCase()}`
       ctx.fillText(msg.slice(0, 34), hx + 16, hy + 62)
     }
 

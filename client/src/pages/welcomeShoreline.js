@@ -18,6 +18,7 @@ import { VW, VH, clamp, lerp } from './welcomeEngine'
 const TAU = Math.PI * 2
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
 const CY = '0,240,255', MG = '255,62,205'
+const FUT = '"Orbitron", "DM Sans", system-ui, sans-serif'
 
 // "Enter the platform": an uplink pulse from the data station to the buoy.
 let trailT = -1
@@ -25,6 +26,7 @@ export function fireLightTrail() { trailT = 0 }
 
 // ── layout ────────────────────────────────────────────────────────────────
 const HZ = 300                                                    // horizon
+const SUN = { x: 1010, y: 192, r: 46 }                            // sun (clear of the info panel)
 const shoreY = (x) => 600 - x * 0.035 + 10 * Math.sin(x * 0.005)  // waterline
 const sc = (y) => clamp(0.42 + (y - 430) * 0.0021, 0.36, 1.3)      // depth scale
 const CREEK = [[1600, 905], [1530, 820], [1470, 735], [1440, 650], [1415, 560]]
@@ -187,8 +189,7 @@ function figure(ctx, o, t) {
 function drawHead(ctx, [hx, hy], skin, hair, o) {
   ctx.fillStyle = skin
   ctx.beginPath(); ctx.ellipse(hx, hy, 8, 9.4, 0, 0, TAU); ctx.fill()
-  ctx.beginPath(); ctx.ellipse(hx + 7.4, hy + 1.6, 2.2, 2.6, 0, 0, TAU); ctx.fill() // nose
-  ctx.fillStyle = '#1c1a1e'; ctx.beginPath(); ctx.arc(hx + 4.3, hy - 1.2, 1.05, 0, TAU); ctx.fill()
+  // (faces are left featureless on purpose: a clean, modern editorial look)
   const hs = o.hairStyle || 'short'
   ctx.fillStyle = hair
   if (hs !== 'bald') {
@@ -199,7 +200,6 @@ function drawHead(ctx, [hx, hy], skin, hair, o) {
   if (hs === 'pony') { ctx.beginPath(); ctx.moveTo(hx - 7, hy - 5); ctx.quadraticCurveTo(hx - 16, hy + 2, hx - 12, hy + 12); ctx.quadraticCurveTo(hx - 9, hy + 3, hx - 5, hy - 2); ctx.fill() }
   if (hs === 'long') { ctx.beginPath(); ctx.moveTo(hx - 8, hy - 4); ctx.quadraticCurveTo(hx - 11, hy + 10, hx - 6, hy + 15); ctx.lineTo(hx + 1, hy + 8); ctx.lineTo(hx - 1, hy - 4); ctx.fill() }
   if (hs === 'curly') for (const [a, r] of [[3.3, 4], [3.9, 4.4], [4.5, 4.2], [5.1, 4], [5.7, 3.6], [2.8, 3.4]]) { ctx.beginPath(); ctx.arc(hx - 1 + Math.cos(a) * 7, hy - 1 + Math.sin(a) * 7.4, r, 0, TAU); ctx.fill() }
-  ctx.fillStyle = darker(skin, 0.86); ctx.beginPath(); ctx.ellipse(hx - 1.5, hy + 0.8, 1.8, 2.6, 0, 0, TAU); ctx.fill() // ear
   if (o.hat === 'cap') {
     ctx.fillStyle = o.hatCol || '#1f3b57'
     ctx.beginPath(); ctx.ellipse(hx - 0.5, hy - 4.4, 8.6, 6.4, 0, Math.PI, TAU); ctx.fill()
@@ -428,7 +428,7 @@ function tent(ctx, x, y, s) {
   ctx.fillStyle = '#16879f'; ctx.beginPath(); ctx.moveTo(-110, -118); ctx.lineTo(0, -158); ctx.lineTo(110, -118); ctx.closePath(); ctx.fill()
   ctx.fillStyle = '#106a7d'; ctx.beginPath(); ctx.moveTo(0, -158); ctx.lineTo(110, -118); ctx.lineTo(40, -118); ctx.closePath(); ctx.fill()
   ctx.fillStyle = '#eaf1f3'; ctx.fillRect(-110, -120, 220, 16)
-  ctx.fillStyle = '#16879f'; ctx.font = '800 10px "DM Sans", system-ui, sans-serif'; ctx.textAlign = 'center'
+  ctx.fillStyle = '#16879f'; ctx.font = `800 8.5px ${FUT}`; ctx.textAlign = 'center'
   ctx.fillText('VOLUNTEER TRAINING', 0, -109); ctx.textAlign = 'left'
   ctx.restore()
 }
@@ -466,6 +466,15 @@ function waterLine(ctx, x, y, w, t) {
 }
 
 // ── HUD helpers ───────────────────────────────────────────────────────────
+// a water drop with its point at the bottom, centred on the round part
+function dropPath(ctx, x, y, r) {
+  ctx.beginPath()
+  ctx.moveTo(x, y + r * 1.9)
+  ctx.bezierCurveTo(x - r * 0.35, y + r * 1.35, x - r, y + r * 0.75, x - r, y)
+  ctx.arc(x, y, r, Math.PI, 0)
+  ctx.bezierCurveTo(x + r, y + r * 0.75, x + r * 0.35, y + r * 1.35, x, y + r * 1.9)
+  ctx.closePath()
+}
 function cutRect(ctx, x, y, w, h, k) {
   ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w - k, y); ctx.lineTo(x + w, y + k); ctx.lineTo(x + w, y + h); ctx.lineTo(x + k, y + h); ctx.lineTo(x, y + h - k); ctx.closePath()
 }
@@ -473,7 +482,7 @@ function infoCard(ctx, tp, x, y, A, prog, avoid) {
   ctx.save()
   ctx.font = '500 15px "DM Sans", system-ui, sans-serif'
   let w = 0; for (const l of tp.lines) w = Math.max(w, ctx.measureText(l).width)
-  ctx.font = '700 17px "DM Sans", system-ui, sans-serif'; w = Math.max(w, ctx.measureText(tp.title).width)
+  ctx.font = `700 16px ${FUT}`; w = Math.max(w, ctx.measureText(tp.title).width)
   w += 44
   const h = 70 + tp.lines.length * 21
   // A = the area the card may use; avoid = the page's text panel
@@ -488,9 +497,9 @@ function infoCard(ctx, tp, x, y, A, prog, avoid) {
   cutRect(ctx, cx, cy, w, h, 14); ctx.fill(); ctx.stroke()
   ctx.fillStyle = `rgb(${MG})`; ctx.fillRect(cx, cy, 4, h - 14)
   ctx.fillStyle = `rgba(${CY},0.12)`; ctx.fillRect(cx + 4, cy, w - 18, 22)
-  ctx.font = `700 10.5px ${MONO}`; ctx.fillStyle = `rgb(${MG})`
+  ctx.font = `700 9.5px ${FUT}`; ctx.fillStyle = `rgb(${MG})`
   ctx.fillText(`${tp.kind} · ${String(tp.n).padStart(2, '0')}`, cx + 20, cy + 15)
-  ctx.font = '700 17px "DM Sans", system-ui, sans-serif'; ctx.fillStyle = `rgb(${CY})`
+  ctx.font = `700 16px ${FUT}`; ctx.fillStyle = `rgb(${CY})`
   ctx.fillText(tp.title, cx + 20, cy + 46)
   ctx.font = '500 15px "DM Sans", system-ui, sans-serif'; ctx.fillStyle = '#e2e8fa'
   tp.lines.forEach((l, i) => ctx.fillText(l, cx + 20, cy + 70 + i * 21))
@@ -510,10 +519,9 @@ function bake(rnd) {
   let gr = g.createLinearGradient(0, 0, 0, HZ)
   gr.addColorStop(0, C.skyTop); gr.addColorStop(1, C.skyBot)
   g.fillStyle = gr; g.fillRect(0, 0, VW, HZ + 2)
-  gr = g.createRadialGradient(1220, 210, 10, 1220, 210, 420)
+  gr = g.createRadialGradient(SUN.x, SUN.y, 10, SUN.x, SUN.y, 420)
   gr.addColorStop(0, 'rgba(255,240,210,0.9)'); gr.addColorStop(0.12, 'rgba(255,236,200,0.45)'); gr.addColorStop(1, 'rgba(255,236,200,0)')
   g.fillStyle = gr; g.fillRect(0, 0, VW, HZ + 2)
-  g.fillStyle = C.sun; g.beginPath(); g.arc(1220, 210, 26, 0, TAU); g.fill()
   // far hills (two layers) with a pine treeline
   const ridge = (col, base, amp, f, ph, trees) => {
     g.fillStyle = col; g.beginPath(); g.moveTo(0, HZ + 1)
@@ -537,12 +545,6 @@ function bake(rnd) {
   gr.addColorStop(0, C.waterFar); gr.addColorStop(0.35, C.waterMid); gr.addColorStop(1, C.waterNear)
   g.fillStyle = gr; g.fillRect(0, HZ, VW, 330)
   g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(0, HZ, VW, 1.5)
-  // sun path on the water
-  for (let i = 0; i < 40; i++) {
-    const y = HZ + 6 + i * 7, w = 30 + i * 3.4
-    g.fillStyle = `rgba(255,240,205,${(0.32 * (1 - i / 40)).toFixed(3)})`
-    g.fillRect(1220 - w / 2 + Math.sin(i * 2.1) * 10, y, w * (0.4 + 0.6 * ((i * 13) % 7) / 7), 1.6)
-  }
   // shallows band near the beach
   g.beginPath(); g.moveTo(0, shoreY(0)); for (let x = 0; x <= VW; x += 10) g.lineTo(x, shoreY(x)); g.lineTo(VW, shoreY(VW) - 40); for (let x = VW; x >= 0; x -= 10) g.lineTo(x, shoreY(x) - 34 - 8 * Math.sin(x * 0.01)); g.closePath()
   gr = g.createLinearGradient(0, 520, 0, 610); gr.addColorStop(0, 'rgba(108,194,192,0)'); gr.addColorStop(1, 'rgba(120,204,196,0.9)')
@@ -653,6 +655,51 @@ export const shorelineScene = {
   draw(ctx, t, dt, s, env) {
     const p = env.pointer
     ctx.drawImage(s.bg, 0, 0, VW, VH)
+
+    // ── sun: banded disc (warm gold → coral) with a slow breathing bloom ──
+    {
+      const { x: SX, y: SY, r: SR } = SUN, br = 1 + Math.sin(t * 0.8) * 0.04
+      const bloom = ctx.createRadialGradient(SX, SY, SR * 0.6, SX, SY, SR * 3.4 * br)
+      bloom.addColorStop(0, 'rgba(255,214,170,0.55)'); bloom.addColorStop(0.35, 'rgba(255,150,170,0.16)'); bloom.addColorStop(1, 'rgba(255,150,170,0)')
+      ctx.fillStyle = bloom; ctx.beginPath(); ctx.arc(SX, SY, SR * 3.4 * br, 0, TAU); ctx.fill()
+      // the disc is drawn on its own small layer so its light slits show
+      // the sky behind them (not holes through the whole canvas)
+      const L = s.sunLayer || (s.sunLayer = document.createElement('canvas'))
+      const k = 2, D = Math.ceil(SR * 2 * k)
+      if (L.width !== D) { L.width = D; L.height = D }
+      const g = L.getContext('2d')
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, D, D); g.scale(k, k)
+      g.globalCompositeOperation = 'source-over'
+      const disc = g.createLinearGradient(0, 0, 0, SR * 2)
+      disc.addColorStop(0, '#fff6d8'); disc.addColorStop(0.45, '#ffd08a'); disc.addColorStop(1, '#ff8fa8')
+      g.fillStyle = disc; g.beginPath(); g.arc(SR, SR, SR, 0, TAU); g.fill()
+      g.globalCompositeOperation = 'destination-out'
+      for (let n = 0; n < 6; n++) {
+        const u = ((n / 6) + t * 0.05) % 1
+        g.fillRect(0, SR + u * SR, SR * 2, 0.8 + u * 4)
+      }
+      ctx.drawImage(L, SX - SR, SY - SR, SR * 2, SR * 2)
+    }
+    // ── water light: shimmering sun path + drifting cyan glints ──
+    {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'
+      for (let i = 0; i < 34; i++) {
+        const y = HZ + 5 + i * 8, k = i / 34
+        const w = (26 + i * 4.2) * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.7)))
+        const x = SUN.x - w / 2 + Math.sin(t * 0.7 + i * 2.1) * (6 + k * 14)
+        ctx.fillStyle = `rgba(255,224,190,${(0.34 * (1 - k)).toFixed(3)})`
+        ctx.fillRect(x, y, w, 1.6 + k * 1.4)
+      }
+      for (let i = 0; i < 26; i++) {
+        const y = HZ + 14 + ((i * 53) % 250), x = ((i * 389 + t * (10 + (i % 5) * 4)) % (VW + 100)) - 50
+        if (y > shoreY(x) - 10) continue
+        const a = Math.max(0, Math.sin(t * 1.3 + i * 2.3))
+        if (a < 0.2) continue
+        ctx.fillStyle = `rgba(${CY},${(0.35 * a).toFixed(3)})`
+        ctx.fillRect(x, y, 14 + (y - HZ) * 0.08, 1.2)
+      }
+      ctx.restore()
+    }
 
     // clouds drifting
     for (const [cx0, cy, k] of s.clouds) {
@@ -853,7 +900,7 @@ export const shorelineScene = {
     tps.forEach((q, i) => {
       const since = t - s.acq[i], on = i === hover || i === s.active || i === s.tour.i, lit = since < 1.8
       const col = on ? MG : CY, bob = Math.sin(t * 1.6 + i * 0.9) * 2
-      const px = q.x, py = q.y - Math.max(14, q.r) - 10 + bob, pr = on ? 11 : 8.5
+      const px = q.x, py = q.y - Math.max(14, q.r) - 20 + bob, pr = on ? 11 : 8.5
       if (on) { // gentle light around the activity itself
         ctx.globalCompositeOperation = 'lighter'
         const g = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, Math.max(30, q.r * 1.5))
@@ -864,35 +911,25 @@ export const shorelineScene = {
       const glow = ctx.createRadialGradient(px, py, 0, px, py, pr * 2.6)
       glow.addColorStop(0, `rgba(${col},${on ? 0.45 : lit ? 0.35 : 0.2})`); glow.addColorStop(1, `rgba(${col},0)`)
       ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(px, py, pr * 2.6, 0, TAU); ctx.fill()
-      ctx.strokeStyle = `rgba(${col},0.55)`; ctx.lineWidth = 1.2
-      ctx.beginPath(); ctx.moveTo(px, py + pr); ctx.lineTo(px, py + pr + 7); ctx.stroke()
-      ctx.fillStyle = 'rgba(7,10,26,0.88)'; ctx.beginPath(); ctx.arc(px, py, pr, 0, TAU); ctx.fill()
+      // water-drop badge, point down toward the activity
+      dropPath(ctx, px, py, pr)
+      ctx.fillStyle = 'rgba(7,10,26,0.9)'; ctx.fill()
       ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = on ? 2 : 1.4; ctx.stroke()
-      ctx.fillStyle = on ? '#ffffff' : `rgb(${col})`; ctx.font = `700 ${on ? 10 : 8.5}px ${MONO}`; ctx.textAlign = 'center'
-      ctx.fillText(String(q.tp.n), px, py + (on ? 3.6 : 3)); ctx.textAlign = 'left'
+      ctx.fillStyle = on ? '#ffffff' : `rgb(${col})`; ctx.font = `700 ${on ? 9.5 : 8}px ${FUT}`; ctx.textAlign = 'center'
+      ctx.fillText(String(q.tp.n), px, py + (on ? 3.4 : 2.9)); ctx.textAlign = 'left'
       if (lit && !on) {
         const a = Math.min(1, (1.8 - since) / 0.5)
-        ctx.font = `700 11px ${MONO}`
+        ctx.font = `700 10px ${FUT}`
         const w = ctx.measureText(q.tp.title).width + 16, ly = py - 8.5
         let lx = px + pr + 6; if (lx + w > v.x1 - 60) lx = px - pr - 6 - w
         ctx.globalAlpha = a
         ctx.fillStyle = 'rgba(7,10,26,0.86)'; cutRect(ctx, lx, ly, w, 17, 5); ctx.fill()
         ctx.fillStyle = `rgb(${CY})`; ctx.fillRect(lx, ly, 2.4, 17)
-        ctx.fillText(q.tp.title, lx + 9, ly + 12.5)
+        ctx.fillText(q.tp.title, lx + 9, ly + 12)
         ctx.globalAlpha = 1
       }
     })
     ctx.restore()
-    // soft focus ring under the pointer (snaps to the nearest activity)
-    if (p.inside) {
-      const near = hover != null ? tps[hover] : null
-      const rx = near ? near.x : p.x, ry = near ? near.y : p.y
-      ctx.save()
-      ctx.strokeStyle = near ? `rgba(${MG},0.85)` : `rgba(${CY},0.7)`; ctx.lineWidth = 1.6
-      ctx.beginPath(); ctx.arc(rx, ry, 13 + Math.sin(t * 4) * 1.5, 0, TAU); ctx.stroke()
-      ctx.fillStyle = near ? `rgba(${MG},0.9)` : `rgba(${CY},0.8)`; ctx.beginPath(); ctx.arc(rx, ry, 2.2, 0, TAU); ctx.fill()
-      ctx.restore()
-    }
     // uplink trail ("Enter the platform")
     if (trailT >= 0) {
       trailT += dt
@@ -915,7 +952,7 @@ export const shorelineScene = {
       ctx.fillStyle = 'rgba(7,10,26,0.8)'; ctx.strokeStyle = `rgba(${CY},0.5)`; ctx.lineWidth = 1
       cutRect(ctx, hx, hy, W, H, 10); ctx.fill(); ctx.stroke()
       ctx.fillStyle = `rgb(${MG})`; ctx.fillRect(hx, hy, 3, H - 10)
-      ctx.font = `700 11px ${MONO}`; ctx.fillText('FIELD GUIDE // SHORELINE', hx + 14, hy + 19)
+      ctx.font = `700 10.5px ${FUT}`; ctx.fillText('FIELD GUIDE // SHORELINE', hx + 14, hy + 19)
       ctx.fillStyle = '#d6def6'; ctx.font = `600 11px ${MONO}`
       ctx.fillText(`${String(s.seen.size).padStart(2, '0')} / ${TP.length} EXPLORED`, hx + 14, hy + 37)
       const segW = (W - 28) / TP.length
