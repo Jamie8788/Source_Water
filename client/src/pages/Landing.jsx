@@ -3,13 +3,14 @@ import { useNavigate, Navigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useCMS } from '../context/CMSContext'
 import CMSField from '../components/cms/CMSField'
-import { Eye, EyeOff, Droplets, ChevronRight } from 'lucide-react'
+import { Eye, EyeOff, Droplets, ChevronRight, Play, Pause } from 'lucide-react'
 import NibiMascotImage from '../components/NibiMascotImage'
 import api from '../utils/api'
 import { supabase } from '../lib/supabase'
+import { useLandingMotion, setLandingMotion, landingMotionOn, STILL_CSS } from './landingMotion'
 
 /* ── Animated Water Canvas ── */
-function WaterCanvas() {
+function WaterCanvas({ still = false }) {
   const canvasRef = useRef(null)
 
   useEffect(() => {
@@ -25,7 +26,9 @@ function WaterCanvas() {
       ctx.scale(window.devicePixelRatio, window.devicePixelRatio)
     }
     resize()
-    window.addEventListener('resize', resize)
+    // still (animation off): draw one frame, redraw only on resize
+    const onResize = () => { resize(); if (still) draw() }
+    window.addEventListener('resize', onResize)
 
     const W = () => canvas.offsetWidth
     const H = () => canvas.offsetHeight
@@ -136,19 +139,20 @@ function WaterCanvas() {
         ctx.fillRect(0, 0, w, h)
       })
 
-      raf = requestAnimationFrame(draw)
+      if (!still) raf = requestAnimationFrame(draw)
     }
 
     draw()
-    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize) }
-  }, [])
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize) }
+  }, [still])
 
   return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ display: 'block' }}/>
 }
 
 function CountUp({ target, suffix = '' }) {
-  const [val, setVal] = useState(0)
+  const [val, setVal] = useState(() => landingMotionOn() ? 0 : target)
   useEffect(() => {
+    if (!landingMotionOn()) { setVal(target); return } // animation off: show the number straight away
     let start = 0
     const step = target / 60
     const id = setInterval(() => {
@@ -164,6 +168,7 @@ function CountUp({ target, suffix = '' }) {
 export default function Landing() {
   const { login, register, user } = useAuth()
   const navigate = useNavigate()
+  const motion = useLandingMotion() // animation off by default (accessibility)
 
   // Already logged in — send them where they belong
   if (user) {
@@ -249,11 +254,24 @@ export default function Landing() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row overflow-hidden" style={{ background: '#0f0c29' }}>
+    <div className={`min-h-screen flex flex-col lg:flex-row overflow-hidden${motion ? '' : ' sw-still'}`} style={{ background: '#0f0c29' }}>
+      <style>{STILL_CSS}</style>
+      <button
+        type="button"
+        onClick={() => setLandingMotion(!motion)}
+        aria-pressed={motion}
+        aria-label={motion ? 'Animation is on. Turn animation off' : 'Animation is off. Turn animation on'}
+        style={{ position: 'fixed', left: 16, bottom: 16, zIndex: 60, height: 38, padding: '0 14px 0 11px', display: 'flex', alignItems: 'center', gap: 7,
+          borderRadius: 999, cursor: 'pointer', color: '#e8f2fc', font: '600 12.5px "DM Sans", system-ui, sans-serif',
+          background: 'rgba(6,16,28,0.72)', border: `1px solid ${motion ? 'rgba(0,240,255,0.6)' : 'rgba(150,210,250,0.45)'}` }}
+      >
+        {motion ? <Pause size={14} /> : <Play size={14} />}
+        <span>Animation: {motion ? 'on' : 'off'}</span>
+      </button>
 
       {/* ── Left: Animated Hero ── */}
       <div className="flex-1 relative flex flex-col overflow-hidden" style={{ minHeight: '55vh' }}>
-        <WaterCanvas />
+        <WaterCanvas still={!motion} />
 
         {/* BIG centered mascot — floats over the hero, transparent PNG */}
         <div

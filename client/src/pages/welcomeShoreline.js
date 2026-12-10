@@ -971,7 +971,7 @@ export const shorelineScene = {
       const segW = (W - 28) / TP.length
       for (let i = 0; i < TP.length; i++) { ctx.fillStyle = s.seen.has(i) ? `rgb(${CY})` : 'rgba(120,140,190,0.25)'; ctx.fillRect(hx + 14 + i * segW, hy + 45, segW - 2, 5) }
       ctx.fillStyle = '#9aa6d2'
-      ctx.fillText(s.seen.size === TP.length ? 'ALL ACTIVITIES EXPLORED' : s.tour.i >= 0 ? 'AUTO TOUR · HOVER TO TAKE OVER' : 'HOVER OR TAP ANYONE', hx + 14, hy + 68)
+      ctx.fillText(s.seen.size === TP.length ? 'ALL ACTIVITIES EXPLORED' : s.tour.i >= 0 && !env.still ? 'AUTO TOUR · HOVER TO TAKE OVER' : 'HOVER OR TAP ANYONE', hx + 14, hy + 68)
     }
     const show = s.active != null ? s.active : hover != null ? hover : s.tour.i >= 0 ? s.tour.i : null
     const area = narrow ? { x0: v.x0 + 10, y0: v.y0 + 490, x1: v.x1 - 10, y1: hy - 12 } : { x0: v.x0 + 20, y0: v.y0 + 80, x1: v.x1 - 64, y1: v.y1 - 30 }

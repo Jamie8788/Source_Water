@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react'
 import { ArrowRight, ChevronDown, MapPin } from 'lucide-react'
 import api from '../../utils/api'
 import SiteGlobe, { BUCKETS } from './SiteGlobe'
+import { useLandingMotion, landingMotionOn, STILL_CSS } from '../../pages/landingMotion'
 
 const fmt = (n) => (Number.isFinite(n) ? n.toLocaleString() : null)
 
@@ -28,7 +29,8 @@ function timeAgo(iso) {
   return rtf.format(-Math.round(days / 365), 'year')
 }
 
-const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+// numbers appear instantly unless the visitor has turned animation on
+const reducedMotion = () => typeof window !== 'undefined' && (!landingMotionOn() || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 
 // Counts up to the real value; always lands exactly on it.
 function CountUp({ value }) {
@@ -58,6 +60,7 @@ export default function GlobeHero({ onEnter, onExplore }) {
   const [data, setData] = useState(null)
   const [state, setState] = useState('loading') // loading | ready | unavailable
   const [active, setActive] = useState(-1)
+  const motion = useLandingMotion()
 
   useEffect(() => {
     let cancelled = false, retry
@@ -94,11 +97,12 @@ export default function GlobeHero({ onEnter, onExplore }) {
     ].filter(s => Number.isFinite(s.n) && s.n > 0)
   }, [data])
 
-  const cur = active >= 0 ? tour[active] : null
+  // the tour (and its "Now visiting" card) only runs with animation on
+  const cur = motion && active >= 0 ? tour[active] : null
   const synced = data?.updated_at ? timeAgo(data.updated_at) : null
 
   return (
-    <div className="gh">
+    <div className={`gh${motion ? '' : ' sw-still'}`}>
       <div className="gh-fx" aria-hidden="true">
         <div className="gh-stars" />
         <div className="gh-aurora a1" /><div className="gh-aurora a2" />
@@ -110,7 +114,7 @@ export default function GlobeHero({ onEnter, onExplore }) {
       {/* the planet */}
       <div className="gh-globe-wrap">
         {data?.points?.length
-          ? <SiteGlobe points={data.points} tour={tour} onTour={onTour} className="gh-globe" zoomed
+          ? <SiteGlobe points={data.points} tour={tour} onTour={onTour} className="gh-globe" zoomed still={!motion}
               ariaLabel={`Globe showing ${fmt(data.sites)} real Water Rangers monitoring sites`} />
           : <div className="gh-globe gh-globe-empty">
               <span>{state === 'unavailable' ? 'The live site map is unavailable right now.' : 'Acquiring live site network…'}</span>
@@ -347,6 +351,8 @@ export default function GlobeHero({ onEnter, onExplore }) {
         @media (prefers-reduced-motion: reduce) {
           .gh *, .gh *::before, .gh *::after { animation: none !important; transition: none !important; }
         }
+        ${STILL_CSS}
+        .gh.sw-still *, .gh.sw-still *::before, .gh.sw-still *::after { animation: none !important; transition: none !important; }
         /* futuristic display type */
         .gh-h1 { font-family: "Orbitron", "DM Sans", system-ui, sans-serif; font-weight: 800; letter-spacing: 0; font-size: clamp(32px, 4.2vw, 62px); line-height: 1.06; }
         .gh-btn, .gh-track-head, .gh-chip b, .gh-track-name { font-family: "Orbitron", "DM Sans", system-ui, sans-serif; }
