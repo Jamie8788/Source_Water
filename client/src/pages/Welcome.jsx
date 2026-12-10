@@ -1,8 +1,9 @@
 /**
  * Welcome — cinematic scroll-driven landing experience (v4, "the living lake").
  *
- * Every scene is now rendered by a tiny zero-dependency Canvas2D engine
- * (welcomeEngine.js) instead of static SVG:
+ * Screen 0 is the live globe of every real monitoring site (GlobeHero, data
+ * from /api/wr/landing). The scenes after it are rendered by a tiny
+ * zero-dependency Canvas2D engine (welcomeEngine.js):
  *
  *   1. Golden-hour Great Lakes shoreline — layered lake, transparent
  *      shallows, dock, monitoring buoy, research boat, a living community
@@ -28,8 +29,9 @@ import { shoreScene, fireLightTrail } from './welcomeShore'
 import { underScene } from './welcomeScenes'
 import { directionsScene, turtleScene, nightScene } from './welcomeScenes2'
 import { toggleSound } from './welcomeSound'
+import GlobeHero from '../components/landing/GlobeHero'
 
-const SECTIONS = ['shore', 'under', 'network', 'turtle', 'night']
+const SECTIONS = ['globe', 'shore', 'under', 'network', 'turtle', 'night']
 
 // Canvas scene host — mounts a welcomeEngine scene onto a canvas element.
 function CanvasScene({ scene, seed = 1, className }) {
@@ -69,7 +71,7 @@ export default function Welcome() {
   // Any manual wheel/touch/keys input hands control back to the user.
   const guidedJourney = useCallback(() => {
     journeyTimers.current.forEach(clearTimeout)
-    journeyTimers.current = [1, 2, 3, 4].map((idx, i) =>
+    journeyTimers.current = [1, 2, 3, 4, 5].map((idx, i) =>
       setTimeout(() => scrollTo(idx), 400 + i * 3400))
   }, [scrollTo])
 
@@ -127,32 +129,35 @@ export default function Welcome() {
         ))}
       </nav>
 
+      {/* ═══ 0 · LIVE GLOBE OF EVERY REAL SITE ═══ */}
+      <section className="wv-section wv-globe" data-scene="globe">
+        <GlobeHero onEnter={goSignIn} onExplore={() => scrollTo(1)} />
+        <button className="wv-scroll-hint wv-globe-hint" onClick={() => scrollTo(1)} aria-label="Scroll to next section">
+          <ChevronDown size={20} />
+        </button>
+      </section>
+
       {/* ═══ 1 · GOLDEN-HOUR SHORELINE ═══ */}
       <section className="wv-section wv-shore" data-scene="shore">
         <CanvasScene scene={shoreScene} seed={7} className="wv-canvas" />
-        <div className="wv-hero">
-          <div className="wv-kicker2">GREAT LAKES · LIVING SHORELINE</div>
-          <h1 className="wv-title">
-            <span className="wv-t-dark">Where water</span><br />
-            <span className="wv-t-serif">meets community.</span>
-          </h1>
-          <p className="wv-sub">
-            Live water-quality data from 9,400+ monitoring sites across the
-            Great Lakes — explained simply, shared openly, protected together.
+        <div className="wv-shore-panel">
+          <div className="wv-kicker">On the shore</div>
+          <h2>See how every reading is taken.</h2>
+          <p>
+            A Great Lakes shoreline at golden hour. Every glowing point is a
+            real monitoring method volunteers use, from Secchi disks to kick-nets.
           </p>
           <div className="wv-cta-row">
             <button className="wv-cta wv-cta-primary" onClick={enterPlatform}>
-              <Droplets size={17} /> Enter the platform
+              <Droplets size={16} /> Enter the platform
             </button>
             <button className="wv-cta wv-cta-ghost" onClick={guidedJourney}>
-              <Sparkles size={15} /> Guided journey
+              <Sparkles size={14} /> Guided journey
             </button>
           </div>
-          <p className="wv-taphint wv-hero-hint">
-            <Sparkles size={13} /> Hover or tap the glowing points in the scene to learn how each reading is taken
-          </p>
+          <p className="wv-taphint"><Sparkles size={13} /> Hover or tap the glowing points</p>
         </div>
-        <button className="wv-scroll-hint" onClick={() => scrollTo(1)} aria-label="Scroll to next section">
+        <button className="wv-scroll-hint" onClick={() => scrollTo(2)} aria-label="Scroll to next section">
           <span>Scroll to discover</span>
           <ChevronDown size={20} />
         </button>
@@ -172,7 +177,7 @@ export default function Welcome() {
           </p>
           <p className="wv-taphint"><Sparkles size={13} /> Move to pilot · click any creature to learn its story</p>
         </div>
-        <button className="wv-scroll-hint" onClick={() => scrollTo(2)} aria-label="Scroll to next section">
+        <button className="wv-scroll-hint" onClick={() => scrollTo(3)} aria-label="Scroll to next section">
           <ChevronDown size={20} />
         </button>
       </section>
@@ -190,7 +195,7 @@ export default function Welcome() {
           </p>
           <p className="wv-taphint"><Sparkles size={13} /> Click a direction to hear its teaching</p>
         </div>
-        <button className="wv-scroll-hint" onClick={() => scrollTo(3)} aria-label="Scroll to next section">
+        <button className="wv-scroll-hint" onClick={() => scrollTo(4)} aria-label="Scroll to next section">
           <ChevronDown size={20} />
         </button>
       </section>
@@ -223,7 +228,7 @@ export default function Welcome() {
             </div>
           </div>
         </div>
-        <button className="wv-scroll-hint" onClick={() => scrollTo(4)} aria-label="Scroll to next section">
+        <button className="wv-scroll-hint" onClick={() => scrollTo(5)} aria-label="Scroll to next section">
           <ChevronDown size={20} />
         </button>
       </section>
@@ -389,7 +394,32 @@ export default function Welcome() {
           background: rgba(124,196,234,0.12); color: #a8d4f0; border: 1px solid rgba(124,196,234,0.3);
         }
 
+        /* ═══ 0 · GLOBE ════════════════════════════════════════ */
+        .wv-globe { background: #030812; }
+        .wv-globe-hint { color: rgba(165,220,240,.75); bottom: 64px; }
+        @media (max-width: 760px) { .wv-globe-hint { display: none; } }
+
         /* ═══ 1 · SHORELINE ════════════════════════════════════ */
+        .wv-shore { justify-content: flex-start; align-items: flex-start; }
+        .wv-shore-panel {
+          position: relative; z-index: 6;
+          margin: 13vh 0 0 5vw; max-width: 430px;
+          padding: 22px 26px; border-radius: 20px;
+          background: rgba(26,18,10,0.42);
+          border: 1px solid rgba(255,230,190,0.22);
+          backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+          box-shadow: 0 16px 50px rgba(20,12,4,0.35);
+          color: #fdf6e8;
+          opacity: 0; transform: translateY(20px);
+          transition: opacity 0.9s cubic-bezier(0.2,0.8,0.2,1), transform 0.9s cubic-bezier(0.2,0.8,0.2,1);
+        }
+        .wv-shore.wv-in .wv-shore-panel { opacity: 1; transform: none; }
+        .wv-shore-panel .wv-kicker { color: #ffd98a; }
+        .wv-shore-panel h2 { margin: 6px 0 10px; font-size: clamp(24px, 2.8vw, 34px); font-weight: 800; line-height: 1.12; color: #fffaf0; }
+        .wv-shore-panel p { margin: 0 0 16px; font-size: 14.5px; line-height: 1.65; color: #f6ead6; }
+        .wv-shore-panel .wv-cta-row { margin-bottom: 14px; gap: 10px; }
+        .wv-shore-panel .wv-cta-primary { padding: 12px 20px; font-size: 14px; }
+        .wv-shore-panel .wv-cta-ghost { padding: 12px 18px; font-size: 13px; }
         .wv-shore { background: #f2c47c; }
         /* cinematic load-in: slow camera push into the world */
         .wv-shore .wv-canvas {
@@ -528,6 +558,8 @@ export default function Welcome() {
           .wv-turtle-art { max-width: 74vw; }
           .wv-hero { margin: 11vh 0 0 6vw; max-width: 88vw; }
           .wv-dir-info { margin: 10vh auto 0; }
+          .wv-shore-panel { margin: 11vh 4vw 0; max-width: none; padding: 18px 20px; }
+          .wv-shore-panel p { font-size: 13.5px; }
         }
 
         /* ── Reduced motion — the engine freezes to one frame ──── */
