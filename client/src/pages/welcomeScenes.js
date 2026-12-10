@@ -6,6 +6,11 @@
  * lake's health: native fish, at-risk mussels, clean-water mayflies, and the
  * invasive species monitoring is built to catch. The shoreline hero lives in
  * welcomeShore.js.
+ *
+ * Art direction (v2): neon "deep-scan" — a bioluminescent abyss, a sleek
+ * research sub with a cyan scan cone and sonar pings, holographic target
+ * brackets on anything it scans, and a catalogue counter of the species the
+ * visitor has actually scanned. All the educational text is unchanged.
  */
 import { VW, VH, vGrad, glow, makeParticles, lerp, clamp } from './welcomeEngine'
 
@@ -292,34 +297,53 @@ function drawCreature(ctx, c, t) {
   else if (c.kind === 'lamprey') drawLamprey(ctx, t, wag)
 }
 
+// cut-corner neon panel path
+function cutRect(ctx, x, y, w, h, k) {
+  ctx.beginPath()
+  ctx.moveTo(x, y); ctx.lineTo(x + w - k, y); ctx.lineTo(x + w, y + k)
+  ctx.lineTo(x + w, y + h); ctx.lineTo(x + k, y + h); ctx.lineTo(x, y + h - k)
+  ctx.closePath()
+}
+// four corner brackets around (x, y)
+function brackets(ctx, x, y, r, len) {
+  ctx.beginPath()
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    ctx.moveTo(x + sx * r, y + sy * (r - len)); ctx.lineTo(x + sx * r, y + sy * r); ctx.lineTo(x + sx * (r - len), y + sy * r)
+  }
+  ctx.stroke()
+}
+const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
+
 function speciesBubble(ctx, c, x, y, alpha) {
   const st = STATUS[c.status]
   ctx.save(); ctx.globalAlpha = alpha
   ctx.font = '700 20px "DM Sans", system-ui, sans-serif'
   let w = ctx.measureText(c.name).width
   ctx.font = 'italic 15px Georgia, serif'; w = Math.max(w, ctx.measureText(c.latin).width)
-  ctx.font = '700 12px "DM Sans", system-ui, sans-serif'; w = Math.max(w, ctx.measureText(st.label).width + 22)
+  ctx.font = `700 11px ${MONO}`; w = Math.max(w, ctx.measureText(`BIOSCAN // ${st.label}`).width + 10)
   ctx.font = '400 17px "DM Sans", system-ui, sans-serif'
   for (const l of c.lines) w = Math.max(w, ctx.measureText(l).width)
-  w += 44
-  const ch = 92 + c.lines.length * 25
+  w += 48
+  const ch = 98 + c.lines.length * 25
   const cx = clamp(x + 26, 20, VW - w - 20), cy = clamp(y - ch - 30, 18, VH - ch - 18)
-  ctx.fillStyle = 'rgba(5,17,29,0.93)'; ctx.strokeStyle = `${st.c}99`; ctx.lineWidth = 1.6
-  ctx.beginPath(); ctx.roundRect(cx, cy, w, ch, 15); ctx.fill(); ctx.stroke()
-  ctx.strokeStyle = `${st.c}55`
-  ctx.beginPath(); ctx.moveTo(clamp(x, cx + 22, cx + w - 22), cy + ch); ctx.lineTo(x, y - 8); ctx.stroke()
-  ctx.fillStyle = '#f2f8fe'; ctx.font = '700 20px "DM Sans", system-ui, sans-serif'
-  ctx.fillText(c.name, cx + 22, cy + 34)
-  ctx.fillStyle = '#9fb6c8'; ctx.font = 'italic 15px Georgia, serif'
-  ctx.fillText(c.latin, cx + 22, cy + 53)
-  // status chip
-  ctx.font = '700 12px "DM Sans", system-ui, sans-serif'
-  const cw = ctx.measureText(st.label).width + 20
-  ctx.fillStyle = `${st.c}26`; ctx.strokeStyle = st.c; ctx.lineWidth = 1
-  ctx.beginPath(); ctx.roundRect(cx + 22, cy + 63, cw, 20, 10); ctx.fill(); ctx.stroke()
-  ctx.fillStyle = st.c; ctx.fillText(st.label, cx + 32, cy + 77)
-  ctx.fillStyle = '#dceaf6'; ctx.font = '400 17px "DM Sans", system-ui, sans-serif'
-  c.lines.forEach((l, i) => ctx.fillText(l, cx + 22, cy + 106 + i * 25))
+  // leader line from the target to the panel
+  ctx.strokeStyle = `${st.c}aa`; ctx.lineWidth = 1.2
+  const lx = clamp(x, cx + 22, cx + w - 22)
+  ctx.beginPath(); ctx.moveTo(x, y - 8); ctx.lineTo(lx, cy + ch + 12); ctx.lineTo(lx, cy + ch); ctx.stroke()
+  // panel
+  ctx.fillStyle = 'rgba(5,4,20,0.92)'; ctx.strokeStyle = `${st.c}cc`; ctx.lineWidth = 1.4
+  cutRect(ctx, cx, cy, w, ch, 16); ctx.fill(); ctx.stroke()
+  ctx.fillStyle = st.c; ctx.fillRect(cx, cy, 4, ch - 16)
+  // header strip
+  ctx.fillStyle = `${st.c}22`; ctx.fillRect(cx + 4, cy, w - 20, 24)
+  ctx.fillStyle = st.c; ctx.font = `700 11px ${MONO}`
+  ctx.fillText(`BIOSCAN // ${st.label}`, cx + 22, cy + 16)
+  ctx.fillStyle = '#f4f8ff'; ctx.font = '700 20px "DM Sans", system-ui, sans-serif'
+  ctx.fillText(c.name, cx + 22, cy + 50)
+  ctx.fillStyle = '#a6a9d8'; ctx.font = 'italic 15px Georgia, serif'
+  ctx.fillText(c.latin, cx + 22, cy + 70)
+  ctx.fillStyle = '#dfe6fb'; ctx.font = '400 17px "DM Sans", system-ui, sans-serif'
+  c.lines.forEach((l, i) => ctx.fillText(l, cx + 22, cy + 100 + i * 25))
   ctx.restore()
 }
 
@@ -327,7 +351,9 @@ export const underScene = {
   setup({ rnd }) {
     return {
       rov: { x: 800, y: 300, face: 1, prop: 0 },
-      motes: makeParticles(70, () => ({ x: rnd() * VW, y: rnd() * VH, v: 3 + rnd() * 8, r: 0.8 + rnd() * 1.8, ph: rnd() * TAU })),
+      motes: makeParticles(90, () => ({ x: rnd() * VW, y: rnd() * VH, v: 3 + rnd() * 8, r: 0.8 + rnd() * 1.8, ph: rnd() * TAU, m: rnd() < 0.3 })),
+      kelp: makeParticles(16, (i) => ({ x: 40 + i * 102 + rnd() * 40, h: 90 + rnd() * 150, ph: rnd() * TAU, hue: rnd() < 0.3 ? 'm' : rnd() < 0.5 ? 'g' : 'c' })),
+      scanned: new Set(), scanFlash: 0, scanLast: '', sonar: 0,
       bubbles: makeParticles(14, () => ({ x: rnd() * VW, y: VH + rnd() * VH, v: 30 + rnd() * 40, r: 2 + rnd() * 4, wob: rnd() * TAU })),
       plume: makeParticles(16, () => ({ life: rnd() })),
       sel: null, selT: 0, hit: [],
@@ -338,35 +364,71 @@ export const underScene = {
     const rov = s.rov
     s.hit = []
 
-    ctx.fillStyle = vGrad(ctx, 0, 0, VH, [[0, '#10527a'], [0.35, '#0b3a5c'], [0.7, '#072741'], [1, '#04182b']])
+    ctx.fillStyle = vGrad(ctx, 0, 0, VH, [[0, '#0b3556'], [0.3, '#0a1d44'], [0.65, '#080e2c'], [1, '#04041a']])
     ctx.fillRect(0, 0, VW, VH)
 
-    // surface + shafts
+    // surface: a neon ripple line + tinted god-rays
     ctx.save(); ctx.globalCompositeOperation = 'lighter'
-    for (let x = -60; x < VW + 60; x += 46) { const y = 30 + Math.sin(x * 0.02 + t * 1.6) * 9; ctx.fillStyle = 'rgba(150,210,245,0.06)'; ctx.beginPath(); ctx.ellipse(x, y, 32, 7, 0, 0, TAU); ctx.fill() }
-    for (let i = 0; i < 4; i++) { const bx = 240 + i * 380 + Math.sin(t * 0.3 + i * 2) * 40; const g = ctx.createLinearGradient(bx, 0, bx + 150, VH * 0.85); g.addColorStop(0, 'rgba(140,205,245,0.07)'); g.addColorStop(1, 'rgba(140,205,245,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(bx, -10); ctx.lineTo(bx + 110, -10); ctx.lineTo(bx + 300, VH * 0.9); ctx.lineTo(bx + 80, VH * 0.9); ctx.closePath(); ctx.fill() }
+    ctx.strokeStyle = 'rgba(0,240,255,0.35)'; ctx.lineWidth = 1.5
+    ctx.beginPath()
+    for (let x = -20; x <= VW + 20; x += 20) { const y = 26 + Math.sin(x * 0.012 + t * 1.4) * 6 + Math.sin(x * 0.031 - t) * 3; x < 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y) }
+    ctx.stroke()
+    for (let i = 0; i < 5; i++) {
+      const bx = 160 + i * 330 + Math.sin(t * 0.3 + i * 2) * 40
+      const col = i % 2 ? '255,62,205' : '0,240,255'
+      const g = ctx.createLinearGradient(bx, 0, bx + 150, VH * 0.85); g.addColorStop(0, `rgba(${col},0.07)`); g.addColorStop(1, `rgba(${col},0)`)
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(bx, -10); ctx.lineTo(bx + 90, -10); ctx.lineTo(bx + 280, VH * 0.9); ctx.lineTo(bx + 70, VH * 0.9); ctx.closePath(); ctx.fill()
+    }
+    // bioluminescent plankton
+    for (const m of s.motes) {
+      m.y -= m.v * dt * 0.4; m.x += Math.sin(t * 0.6 + m.ph) * 6 * dt; if (m.y < -6) { m.y = VH + 6; m.x = Math.random() * VW }
+      const a = 0.18 + 0.16 * Math.sin(t * 1.3 + m.ph)
+      ctx.fillStyle = m.m ? `rgba(255,62,205,${a.toFixed(3)})` : `rgba(0,240,255,${a.toFixed(3)})`
+      ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, TAU); ctx.fill()
+    }
     ctx.restore()
 
-    for (const m of s.motes) { m.y -= m.v * dt * 0.4; m.x += Math.sin(t * 0.6 + m.ph) * 6 * dt; if (m.y < -6) { m.y = VH + 6; m.x = Math.random() * VW }
-      ctx.fillStyle = `rgba(190,225,245,${(0.1 + 0.08 * Math.sin(t + m.ph)).toFixed(3)})`; ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, TAU); ctx.fill() }
-
-    // lakebed
-    ctx.fillStyle = vGrad(ctx, 0, 740, VH, [[0, '#254048'], [1, '#152730']])
+    // lakebed with a neon survey grid
+    ctx.fillStyle = vGrad(ctx, 0, 740, VH, [[0, '#0e1530'], [1, '#05061a']])
     ctx.beginPath(); ctx.moveTo(-40, VH); ctx.lineTo(-40, 812); ctx.bezierCurveTo(300, 784, 700, 822, 1000, 798); ctx.bezierCurveTo(1240, 780, 1460, 812, 1640, 796); ctx.lineTo(1640, VH); ctx.closePath(); ctx.fill()
-    for (const [rx, ry, rw, rh] of [[160, 820, 44, 18], [560, 832, 30, 13], [1080, 816, 40, 16], [1320, 826, 60, 24]]) { ctx.fillStyle = '#2b444c'; ctx.beginPath(); ctx.ellipse(rx, ry, rw, rh, 0, 0, TAU); ctx.fill() }
-    for (let i = 0; i < 11; i++) { const bx = 60 + i * 150 + (i % 3) * 22, bh = 80 + (i % 4) * 44, sway = Math.sin(t * 1.1 + i * 1.1) * 15
-      ctx.strokeStyle = i % 2 ? 'rgba(48,140,110,0.7)' : 'rgba(60,165,128,0.55)'; ctx.lineWidth = 5 - (i % 3); ctx.lineCap = 'round'
-      ctx.beginPath(); ctx.moveTo(bx, 832); ctx.bezierCurveTo(bx - 8, 832 - bh * 0.4, bx + sway * 0.5, 832 - bh * 0.7, bx + sway, 832 - bh); ctx.stroke() }
+    ctx.save()
+    ctx.clip()
+    ctx.strokeStyle = 'rgba(0,240,255,0.16)'; ctx.lineWidth = 1
+    ctx.beginPath()
+    for (let i = -14; i <= 14; i++) { ctx.moveTo(VW / 2 + i * 60, 790); ctx.lineTo(VW / 2 + i * 190, VH) }
+    const gOff = (t * 14) % 22
+    for (let k = 0; k < 6; k++) { const y = 800 + Math.pow(k + gOff / 22, 1.6) * 9; ctx.moveTo(0, y); ctx.lineTo(VW, y) }
+    ctx.stroke()
+    ctx.restore()
+    ctx.strokeStyle = 'rgba(255,62,205,0.45)'; ctx.lineWidth = 1.4
+    ctx.beginPath(); ctx.moveTo(-40, 812); ctx.bezierCurveTo(300, 784, 700, 822, 1000, 798); ctx.bezierCurveTo(1240, 780, 1460, 812, 1640, 796); ctx.stroke()
+    for (const [rx, ry, rw, rh] of [[160, 820, 44, 18], [560, 832, 30, 13], [1080, 816, 40, 16], [1320, 826, 60, 24]]) {
+      ctx.fillStyle = '#121a36'; ctx.beginPath(); ctx.ellipse(rx, ry, rw, rh, 0, 0, TAU); ctx.fill()
+      ctx.strokeStyle = 'rgba(0,240,255,0.25)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(rx, ry, rw, rh, 0, Math.PI * 1.05, Math.PI * 1.7); ctx.stroke()
+    }
+    // bioluminescent kelp with glowing tips
+    ctx.lineCap = 'round'
+    for (const k of s.kelp) {
+      const sway = Math.sin(t * 1.1 + k.ph) * 16, bx = k.x, bh = k.h
+      const col = k.hue === 'm' ? '255,62,205' : k.hue === 'g' ? '120,255,170' : '0,240,255'
+      ctx.strokeStyle = `rgba(${col},0.22)`; ctx.lineWidth = 5
+      ctx.beginPath(); ctx.moveTo(bx, 832); ctx.bezierCurveTo(bx - 8, 832 - bh * 0.4, bx + sway * 0.5, 832 - bh * 0.7, bx + sway, 832 - bh); ctx.stroke()
+      ctx.strokeStyle = `rgba(${col},0.6)`; ctx.lineWidth = 1.4; ctx.stroke()
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'
+      glow(ctx, bx + sway, 832 - bh, 9 + 3 * Math.sin(t * 2 + k.ph), `rgba(${col},0.6)`, `rgba(${col},0)`)
+      ctx.restore()
+    }
 
     // ═══ AWARENESS LAYER — the real threats to the Great Lakes, each with
     //     its authoritative Canadian source. These are clickable story
     //     touch-points that turn the scene into a public-education tool.
 
     // Outfall + chloride plume (road-salt runoff from streets, storm drains)
-    ctx.fillStyle = '#46525a'; ctx.beginPath(); ctx.roundRect(-20, 548, 100, 38, 6); ctx.fill()
+    ctx.fillStyle = '#1a2040'; ctx.beginPath(); ctx.roundRect(-20, 548, 100, 38, 6); ctx.fill()
+    ctx.strokeStyle = 'rgba(255,193,94,0.6)'; ctx.lineWidth = 1.2; ctx.stroke()
     ctx.fillStyle = '#1c2429'; ctx.beginPath(); ctx.ellipse(80, 567, 4.4, 13, 0, 0, TAU); ctx.fill()
     for (const pp of s.plume) { pp.life += dt * 0.16; if (pp.life > 1) pp.life -= 1; const q = pp.life
-      ctx.fillStyle = `rgba(196,214,206,${(0.16 * (1 - q)).toFixed(3)})`; ctx.beginPath(); ctx.arc(84 + q * 240 + Math.sin(q * 9) * 14, 567 + q * 130 + Math.sin(q * 13) * 10, 4 + q * 15, 0, TAU); ctx.fill() }
+      ctx.fillStyle = `rgba(190,230,255,${(0.14 * (1 - q)).toFixed(3)})`; ctx.beginPath(); ctx.arc(84 + q * 240 + Math.sin(q * 9) * 14, 567 + q * 130 + Math.sin(q * 13) * 10, 4 + q * 15, 0, TAU); ctx.fill() }
     s.hit.push({ x: 40, y: 567, r: 60, story: { name: 'Road-Salt Chloride Runoff',
       latin: 'a rising, permanent threat',
       status: 'invasive',
@@ -381,14 +443,14 @@ export const underScene = {
 
     // Toxic algae bloom drifting near the surface (phosphorus + warming)
     const bloomX = 780 + Math.sin(t * 0.05) * 90
-    ctx.save(); ctx.globalCompositeOperation = 'source-over'
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'
     for (let i = 0; i < 24; i++) {
       const bx = bloomX + Math.cos(i * 1.31 + t * 0.2) * (30 + (i % 5) * 22)
       const by = 96 + Math.sin(i * 0.7 + t * 0.15) * 18
       const br = 26 + (i % 4) * 10
       const g = ctx.createRadialGradient(bx, by, 0, bx, by, br)
-      g.addColorStop(0, 'rgba(120,180,90,0.34)')
-      g.addColorStop(1, 'rgba(120,180,90,0)')
+      g.addColorStop(0, 'rgba(150,255,80,0.16)')
+      g.addColorStop(1, 'rgba(150,255,80,0)')
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, br, 0, TAU); ctx.fill()
     }
     ctx.restore()
@@ -499,9 +561,9 @@ export const underScene = {
       ] } })
 
     // sensor station
-    ctx.strokeStyle = '#5a6a72'; ctx.lineWidth = 3; ctx.strokeRect(1156, 756, 48, 44)
+    ctx.strokeStyle = 'rgba(0,240,255,0.7)'; ctx.lineWidth = 2; ctx.strokeRect(1156, 756, 48, 44)
     ctx.beginPath(); ctx.moveTo(1156, 756); ctx.lineTo(1180, 738); ctx.lineTo(1204, 756); ctx.stroke()
-    ctx.fillStyle = '#48565e'; ctx.fillRect(1164, 768, 32, 24)
+    ctx.fillStyle = '#121a36'; ctx.fillRect(1164, 768, 32, 24)
     const blink = (t % 1.8) < 0.24; ctx.fillStyle = blink ? '#7df5df' : '#256156'; ctx.beginPath(); ctx.arc(1180, 746, 3.4, 0, TAU); ctx.fill()
     if (blink) glow(ctx, 1180, 746, 16, 'rgba(125,245,223,0.5)', 'rgba(125,245,223,0)')
     const ping = (t % 3.2) / 3.2; ctx.strokeStyle = `rgba(125,245,223,${(0.3 * (1 - ping)).toFixed(3)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(1180, 760, 12 + ping * 110, 0, TAU); ctx.stroke()
@@ -515,7 +577,7 @@ export const underScene = {
         s.hit.push({ x: q.x, y: q.y, r: c.r, creature: c })
         ctx.save(); ctx.translate(q.x, q.y); ctx.scale((q.face || 1), 1)
         const near = Math.hypot(q.x - rov.x, q.y - rov.y) < 200
-        ctx.globalAlpha = near || s.sel === c ? 1 : 0.62
+        ctx.globalAlpha = near || s.sel === c ? 1 : 0.5
         drawCreature(ctx, c, t)
         ctx.restore()
       }
@@ -529,73 +591,151 @@ export const underScene = {
     rov.prop += dt * (6 + Math.min(30, Math.hypot(vx, vy) * 0.4))
 
     ctx.save()
-    ctx.fillStyle = 'rgba(3,12,24,0.5)'; ctx.fillRect(-200, -200, VW + 400, VH + 400)
+    ctx.fillStyle = 'rgba(3,3,18,0.5)'; ctx.fillRect(-200, -200, VW + 400, VH + 400)
     ctx.globalCompositeOperation = 'lighter'
-    glow(ctx, rov.x, rov.y, 150, 'rgba(150,205,235,0.16)', 'rgba(150,205,235,0)')
+    glow(ctx, rov.x, rov.y, 150, 'rgba(0,240,255,0.12)', 'rgba(0,240,255,0)')
     ctx.save(); ctx.translate(rov.x, rov.y); ctx.scale(rov.face, 1)
-    const cg = ctx.createLinearGradient(0, 0, 340, 0); cg.addColorStop(0, 'rgba(190,225,250,0.30)'); cg.addColorStop(0.5, 'rgba(170,215,245,0.12)'); cg.addColorStop(1, 'rgba(170,215,245,0)')
-    ctx.fillStyle = cg; ctx.beginPath(); ctx.moveTo(14, -6); ctx.lineTo(340, -150); ctx.lineTo(340, 150); ctx.lineTo(14, 6); ctx.closePath(); ctx.fill()
-    ctx.restore(); ctx.restore()
+    const cg = ctx.createLinearGradient(0, 0, 360, 0); cg.addColorStop(0, 'rgba(0,240,255,0.30)'); cg.addColorStop(0.5, 'rgba(0,200,255,0.10)'); cg.addColorStop(1, 'rgba(0,200,255,0)')
+    ctx.fillStyle = cg; ctx.beginPath(); ctx.moveTo(74, -6); ctx.lineTo(380, -150); ctx.lineTo(380, 150); ctx.lineTo(74, 6); ctx.closePath(); ctx.fill()
+    // scan wavefronts travelling down the cone
+    ctx.strokeStyle = 'rgba(0,240,255,0.22)'; ctx.lineWidth = 1.2
+    for (let k = 0; k < 4; k++) {
+      const d = 90 + ((t * 120 + k * 75) % 290), half = 6 + (d - 74) * 0.47
+      ctx.globalAlpha = 1 - d / 360
+      ctx.beginPath(); ctx.arc(0, 0, d, -Math.atan2(half, d), Math.atan2(half, d)); ctx.stroke()
+    }
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = 'rgba(0,240,255,0.45)'; ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(74, -6); ctx.lineTo(380, -150); ctx.moveTo(74, 6); ctx.lineTo(380, 150); ctx.stroke()
+    ctx.restore()
+    // sonar ping ring from the sub
+    s.sonar = (s.sonar + dt / 2.6) % 1
+    const sr = 30 + s.sonar * 420
+    ctx.strokeStyle = `rgba(255,62,205,${(0.4 * (1 - s.sonar)).toFixed(3)})`; ctx.lineWidth = 1.6
+    ctx.beginPath(); ctx.arc(rov.x, rov.y, sr, 0, TAU); ctx.stroke()
+    ctx.restore()
 
-    // creatures caught in the beam re-drawn bright + name tag
+    // creatures caught in the beam: re-drawn lit, bracketed and tagged
     for (const h of s.hit) {
       if (!h.creature) continue
       const dxr = h.x - rov.x
       const inCone = (rov.face > 0 ? dxr > -30 : dxr < 30) && Math.abs(h.y - rov.y) < 210 && Math.abs(dxr) < 360
+      const dSon = Math.abs(Math.hypot(h.x - rov.x, h.y - rov.y) - sr)
       if (inCone || Math.hypot(h.x - rov.x, h.y - rov.y) < 150) {
-        const c = h.creature, pos = creaturePos(c, t)
+        const c = h.creature, pos = creaturePos(c, t), st = STATUS[c.status]
+        if (!s.scanned.has(c.id)) { s.scanned.add(c.id); s.scanFlash = 1; s.scanLast = c.name; s.lock = { id: c.id, t: 0 } }
         for (const q of (pos.list || [pos])) { ctx.save(); ctx.translate(q.x, q.y); ctx.scale((q.face || 1), 1); drawCreature(ctx, c, t); ctx.restore() }
-        // name tag
-        ctx.font = '700 13px "DM Sans", system-ui, sans-serif'
-        const st = STATUS[c.status], tw = ctx.measureText(c.name).width + 16
-        ctx.fillStyle = 'rgba(5,17,29,0.8)'; ctx.strokeStyle = `${st.c}88`; ctx.lineWidth = 1
-        ctx.beginPath(); ctx.roundRect(h.x - tw / 2, h.y - h.r * 0.5 - 22, tw, 18, 9); ctx.fill(); ctx.stroke()
-        ctx.fillStyle = st.c; ctx.fillText(c.name, h.x - tw / 2 + 8, h.y - h.r * 0.5 - 9)
+        const br = Math.min(70, h.r * 0.75)
+        ctx.strokeStyle = st.c; ctx.lineWidth = 1.6
+        brackets(ctx, h.x, h.y, br, 9)
+        // first-scan lock-on: brackets collapse in from wide + "LOGGED"
+        if (s.lock && s.lock.id === c.id && s.lock.t < 1.4) {
+          const q = Math.min(1, s.lock.t / 0.45)
+          ctx.globalAlpha = 1 - Math.max(0, (s.lock.t - 0.9) / 0.5)
+          ctx.lineWidth = 2; brackets(ctx, h.x, h.y, br + (1 - q) * 90, 14)
+          ctx.font = `700 11px ${MONO}`; ctx.fillStyle = st.c
+          ctx.fillText('NEW SPECIES LOGGED', h.x - 62, h.y + br + 20)
+          ctx.globalAlpha = 1
+        }
+        // cyber name tag
+        ctx.font = `700 12px ${MONO}`
+        const label = c.name.toUpperCase(), tw = ctx.measureText(label).width + 18
+        const tx = h.x - tw / 2, ty = h.y - br - 26
+        ctx.fillStyle = 'rgba(5,4,20,0.85)'; ctx.strokeStyle = `${st.c}aa`; ctx.lineWidth = 1
+        cutRect(ctx, tx, ty, tw, 18, 6); ctx.fill(); ctx.stroke()
+        ctx.fillStyle = st.c; ctx.fillRect(tx, ty, 3, 18)
+        ctx.fillText(label, tx + 10, ty + 13)
+      } else if (dSon < 14) {
+        // sonar return blip
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'
+        glow(ctx, h.x, h.y, 16, 'rgba(255,62,205,0.5)', 'rgba(255,62,205,0)')
+        ctx.restore()
       }
     }
 
-    // ── ROV: a proper research submersible (elongated hull, conning tower,
-    //    portholes, tail fins + shrouded thruster, nose floodlight) ──
-    ctx.save(); ctx.translate(rov.x, rov.y); ctx.scale(rov.face, 1); ctx.rotate(Math.sin(t * 1.5) * 0.02)
-    ctx.fillStyle = 'rgba(6,18,30,0.4)'; ctx.beginPath(); ctx.ellipse(-2, 24, 40, 6, 0, 0, TAU); ctx.fill()
-    // tail fins (X-form) behind the hull
-    ctx.fillStyle = '#b7801f'; ctx.strokeStyle = '#7a4e16'; ctx.lineWidth = 1.4
-    ctx.beginPath(); ctx.moveTo(-38, -3); ctx.lineTo(-52, -14); ctx.lineTo(-46, -2); ctx.closePath(); ctx.fill(); ctx.stroke()
-    ctx.beginPath(); ctx.moveTo(-38, 3); ctx.lineTo(-52, 14); ctx.lineTo(-46, 2); ctx.closePath(); ctx.fill(); ctx.stroke()
-    // long torpedo hull
-    ctx.fillStyle = '#e2a838'; ctx.strokeStyle = '#8a5a1c'; ctx.lineWidth = 2
+    // ── ROV: a sleek graphite research sub with neon trim, a glowing canopy,
+    //    stabiliser fins and a vectored thruster ──
+    ctx.save(); ctx.translate(rov.x, rov.y); ctx.scale(rov.face * 1.4, 1.4); ctx.rotate(Math.sin(t * 1.5) * 0.02 + clamp(vy * 0.002, -0.12, 0.12) * rov.face)
+    // thruster wash
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'
+    const tw2 = 30 + Math.min(40, Math.hypot(vx, vy) * 0.3)
+    const tg = ctx.createLinearGradient(-50, 0, -50 - tw2 * 2, 0); tg.addColorStop(0, 'rgba(255,62,205,0.55)'); tg.addColorStop(1, 'rgba(255,62,205,0)')
+    ctx.fillStyle = tg; ctx.beginPath(); ctx.moveTo(-50, -6); ctx.lineTo(-50 - tw2 * 2, -2); ctx.lineTo(-50 - tw2 * 2, 2); ctx.lineTo(-50, 6); ctx.closePath(); ctx.fill()
+    glow(ctx, -52, 0, 14, 'rgba(255,62,205,0.7)', 'rgba(255,62,205,0)')
+    ctx.restore()
+    // fins
+    ctx.fillStyle = '#1b2140'; ctx.strokeStyle = 'rgba(255,62,205,0.85)'; ctx.lineWidth = 1.2
+    ctx.beginPath(); ctx.moveTo(-30, -9); ctx.lineTo(-50, -22); ctx.lineTo(-44, -8); ctx.closePath(); ctx.fill(); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(-30, 9); ctx.lineTo(-50, 22); ctx.lineTo(-44, 8); ctx.closePath(); ctx.fill(); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(4, 12); ctx.lineTo(-8, 22); ctx.lineTo(18, 22); ctx.lineTo(22, 12); ctx.closePath(); ctx.fill(); ctx.stroke()
+    // hull: faceted wedge
+    const hg = ctx.createLinearGradient(0, -16, 0, 16)
+    hg.addColorStop(0, '#3a4470'); hg.addColorStop(0.45, '#1c2246'); hg.addColorStop(1, '#0b0e24')
+    ctx.fillStyle = hg; ctx.strokeStyle = 'rgba(0,240,255,0.9)'; ctx.lineWidth = 1.4
     ctx.beginPath()
-    ctx.moveTo(-44, 0)
-    ctx.quadraticCurveTo(-40, -13, -10, -14)
-    ctx.quadraticCurveTo(34, -14, 44, -4)
-    ctx.quadraticCurveTo(48, 0, 44, 4)
-    ctx.quadraticCurveTo(34, 14, -10, 14)
-    ctx.quadraticCurveTo(-40, 13, -44, 0)
+    ctx.moveTo(-48, -4); ctx.lineTo(-38, -14); ctx.lineTo(18, -16); ctx.lineTo(44, -7); ctx.lineTo(54, 0)
+    ctx.lineTo(44, 8); ctx.lineTo(18, 14); ctx.lineTo(-38, 12); ctx.lineTo(-48, 4)
     ctx.closePath(); ctx.fill(); ctx.stroke()
-    // hull shading + waterline stripe
-    const hgd = ctx.createLinearGradient(0, -14, 0, 14)
-    hgd.addColorStop(0, 'rgba(255,255,255,0.28)'); hgd.addColorStop(0.55, 'rgba(120,80,20,0)'); hgd.addColorStop(1, 'rgba(60,36,8,0.3)')
-    ctx.fillStyle = hgd; ctx.fill()
-    ctx.strokeStyle = '#c23b2e'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(-40, 6); ctx.quadraticCurveTo(0, 9, 42, 5); ctx.stroke()
-    // conning tower (sail) on top
-    ctx.fillStyle = '#d0982c'; ctx.strokeStyle = '#8a5a1c'; ctx.lineWidth = 1.6
-    ctx.beginPath(); ctx.moveTo(-8, -13); ctx.lineTo(-5, -26); ctx.lineTo(10, -26); ctx.lineTo(13, -13); ctx.closePath(); ctx.fill(); ctx.stroke()
-    ctx.strokeStyle = '#6a4412'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(2, -26); ctx.lineTo(2, -34); ctx.stroke() // periscope
-    ctx.fillStyle = '#7df5df'; ctx.beginPath(); ctx.arc(2, -35, 1.8, 0, TAU); ctx.fill()
-    // portholes
-    for (const px of [-14, 2, 18]) { ctx.fillStyle = '#0b2233'; ctx.beginPath(); ctx.arc(px, -2, 4, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(150,210,240,0.8)'; ctx.beginPath(); ctx.arc(px, -2, 2.6, 0, TAU); ctx.fill(); ctx.strokeStyle = '#8a5a1c'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(px, -2, 4, 0, TAU); ctx.stroke() }
-    // nose floodlight housing
-    ctx.fillStyle = '#3a4650'; ctx.beginPath(); ctx.arc(44, 0, 5.5, 0, TAU); ctx.fill()
-    ctx.fillStyle = '#eaf6ff'; ctx.beginPath(); ctx.arc(45, 0, 3, 0, TAU); ctx.fill()
-    // shrouded stern thruster
-    ctx.strokeStyle = '#7a4e16'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(-46, 0, 8, 0, TAU); ctx.stroke()
-    ctx.strokeStyle = '#c98a2a'; ctx.lineWidth = 2; ctx.save(); ctx.translate(-46, 0); ctx.rotate(rov.prop); for (let i = 0; i < 3; i++) { ctx.rotate(TAU / 3); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -6.5); ctx.stroke() } ctx.restore()
+    // neon trim line
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'
+    ctx.strokeStyle = 'rgba(0,240,255,0.85)'; ctx.lineWidth = 1.6
+    ctx.beginPath(); ctx.moveTo(-40, 4); ctx.lineTo(40, 3); ctx.stroke()
+    ctx.strokeStyle = 'rgba(255,62,205,0.75)'; ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(-36, -9); ctx.lineTo(-6, -10); ctx.stroke()
+    ctx.restore()
+    // canopy (glowing visor)
+    const vg2 = ctx.createLinearGradient(14, -14, 44, -2)
+    vg2.addColorStop(0, 'rgba(0,240,255,0.95)'); vg2.addColorStop(1, 'rgba(120,80,255,0.7)')
+    ctx.fillStyle = vg2
+    ctx.beginPath(); ctx.moveTo(14, -15); ctx.lineTo(36, -9); ctx.lineTo(46, -2); ctx.lineTo(20, -3); ctx.closePath(); ctx.fill()
+    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.beginPath(); ctx.moveTo(18, -13); ctx.lineTo(30, -10); ctx.lineTo(22, -9); ctx.closePath(); ctx.fill()
+    // running lights + nose emitter
+    const blinkR = (t % 1.2) < 0.15
+    ctx.fillStyle = blinkR ? '#ff3ecd' : '#5a1a4a'; ctx.fillRect(-34, -16, 4, 3)
+    ctx.fillStyle = '#eaffff'; ctx.beginPath(); ctx.arc(53, 0, 2.6, 0, TAU); ctx.fill()
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; glow(ctx, 54, 0, 14, 'rgba(0,240,255,0.8)', 'rgba(0,240,255,0)'); ctx.restore()
+    // panel lines + id
+    ctx.strokeStyle = 'rgba(0,240,255,0.25)'; ctx.lineWidth = 0.8
+    ctx.beginPath(); ctx.moveTo(-20, -14); ctx.lineTo(-22, 12); ctx.moveTo(2, -15); ctx.lineTo(0, 14); ctx.stroke()
     ctx.restore()
     if (Math.random() < dt * 8) s.bubbles.push({ x: rov.x - 30 * rov.face, y: rov.y + 4, v: 40, r: 1.4 + Math.random() * 2, wob: Math.random() * TAU })
     if (s.bubbles.length > 50) s.bubbles.splice(0, s.bubbles.length - 50)
     for (const b of s.bubbles) { b.y -= b.v * dt; b.x += Math.sin(t * 2 + b.wob) * 8 * dt; if (b.y < 24) { b.y = VH + 10; b.x = Math.random() * VW }
-      ctx.strokeStyle = 'rgba(210,240,255,0.35)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.stroke() }
+      ctx.strokeStyle = 'rgba(140,240,255,0.4)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.stroke() }
+
+    // holographic markers on the threat & sensor story points (clickable)
+    for (const h of s.hit) {
+      if (!h.story) continue
+      const col = STATUS[h.story.status].c, pulse = 0.5 + 0.5 * Math.sin(t * 2.4 + h.x)
+      ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(Math.PI / 4)
+      ctx.strokeStyle = col; ctx.globalAlpha = 0.5 + pulse * 0.4; ctx.lineWidth = 1.4
+      ctx.strokeRect(-7, -7, 14, 14)
+      ctx.globalAlpha = 0.25 * (1 - pulse); ctx.strokeRect(-7 - pulse * 8, -7 - pulse * 8, 14 + pulse * 16, 14 + pulse * 16)
+      ctx.restore()
+      ctx.fillStyle = col; ctx.fillRect(h.x - 1.5, h.y - 1.5, 3, 3)
+    }
+
+    // HUD: what this dive has actually scanned (counts only real roster items)
+    {
+      const total = CREATURES.length, got = s.scanned.size
+      s.scanFlash = Math.max(0, s.scanFlash - dt * 0.8)
+      if (s.lock) s.lock.t += dt
+      const hx = VW - 470, hy = 96, hw = 300, hh = 78
+      ctx.fillStyle = 'rgba(5,4,20,0.72)'; ctx.strokeStyle = 'rgba(0,240,255,0.5)'; ctx.lineWidth = 1
+      cutRect(ctx, hx, hy, hw, hh, 12); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = '#ff3ecd'; ctx.fillRect(hx, hy, 3, hh - 12)
+      ctx.font = `700 11px ${MONO}`; ctx.fillStyle = '#ff3ecd'
+      ctx.fillText('SUB-01 // BIOSCAN', hx + 16, hy + 20)
+      ctx.fillStyle = '#7b86b8'; ctx.fillText(`${String(got).padStart(2, '0')} / ${total} SPECIES`, hx + hw - 128, hy + 20)
+      for (let i = 0; i < total; i++) {
+        ctx.fillStyle = i < got ? '#00f0ff' : 'rgba(0,240,255,0.14)'
+        ctx.fillRect(hx + 16 + i * ((hw - 32) / total), hy + 32, (hw - 32) / total - 3, 6)
+      }
+      ctx.font = `600 12px ${MONO}`
+      ctx.fillStyle = s.scanFlash > 0 ? `rgba(0,240,255,${(0.5 + s.scanFlash * 0.5).toFixed(3)})` : '#a6b2dc'
+      const msg = got === 0 ? 'STEER INTO THE DARK TO SCAN' : got === total ? 'CATALOGUE COMPLETE' : `NEW: ${s.scanLast.toUpperCase()}`
+      ctx.fillText(msg.slice(0, 34), hx + 16, hy + 62)
+    }
 
     // ── click handling: pick the nearest hit under the cursor ──
     if (p.click) {
@@ -617,7 +757,14 @@ export const underScene = {
     }
 
     const vg = ctx.createRadialGradient(VW / 2, VH * 0.4, VH * 0.42, VW / 2, VH * 0.45, VH)
-    vg.addColorStop(0, 'rgba(2,10,20,0)'); vg.addColorStop(1, 'rgba(2,10,20,0.55)')
+    vg.addColorStop(0, 'rgba(2,2,14,0)'); vg.addColorStop(1, 'rgba(2,2,14,0.6)')
     ctx.fillStyle = vg; ctx.fillRect(0, 0, VW, VH)
+    // CRT scanlines (pattern built once)
+    if (!s.scanPat) {
+      const c = document.createElement('canvas'); c.width = 4; c.height = 4
+      const g = c.getContext('2d'); g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(0, 0, 4, 1)
+      s.scanPat = ctx.createPattern(c, 'repeat')
+    }
+    ctx.fillStyle = s.scanPat; ctx.fillRect(0, 0, VW, VH)
   },
 }

@@ -18,10 +18,11 @@
 import { useEffect, useRef, useState } from 'react'
 
 export const BUCKETS = [
-  { key: 0, label: 'Sampled in the last 30 days', color: [94, 234, 212] },   // teal
-  { key: 1, label: 'Sampled in the last 12 months', color: [56, 189, 248] }, // sky
-  { key: 2, label: 'Sampled earlier', color: [120, 140, 170] },               // slate
+  { key: 0, label: 'Sampled in the last 30 days', color: [0, 240, 255] },    // neon cyan
+  { key: 1, label: 'Sampled in the last 12 months', color: [255, 62, 205] }, // neon magenta
+  { key: 2, label: 'Sampled earlier', color: [126, 112, 220] },               // dim violet
 ]
+const CY = '0,240,255', MG = '255,62,205'
 
 const D2R = Math.PI / 180
 const HOME_LAT = 47 * D2R    // Great Lakes, nudged north so Canada sits centred
@@ -81,6 +82,13 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
     const pingIdx = []
     for (let i = 0; i < n; i++) if (bucket[i] === 0 && (i * 7919) % 23 === 0) pingIdx.push(i)
     const sprites = BUCKETS.map(b => makeSprite(b.color))
+    // dot-matrix shell of the planet (decorative lattice, not data)
+    const DOTS = 1100
+    const dLat = new Float32Array(DOTS * 4)
+    for (let i = 0; i < DOTS; i++) {
+      const y = 1 - (i + 0.5) / DOTS * 2, rr = Math.sqrt(1 - y * y), th = i * 2.399963
+      dLat[i * 4] = rr; dLat[i * 4 + 1] = y; dLat[i * 4 + 2] = Math.cos(th); dLat[i * 4 + 3] = Math.sin(th)
+    }
     const stops = (tour || []).filter(s => Number.isFinite(s?.lat) && Number.isFinite(s?.lng))
 
     let W = 0, H = 0, dpr = 1, R = 0, cx = 0, cy = 0
@@ -142,28 +150,60 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, W, H)
 
-      // Outer atmosphere
-      const halo = ctx.createRadialGradient(cx, cy, R * 0.96, cx, cy, R * 1.32)
-      halo.addColorStop(0, 'rgba(56,189,248,0.34)')
-      halo.addColorStop(0.3, 'rgba(94,234,212,0.10)')
-      halo.addColorStop(1, 'rgba(56,189,248,0)')
+      // Neon atmosphere: cyan inner haze, magenta outer bloom
+      const halo = ctx.createRadialGradient(cx, cy, R * 0.94, cx, cy, R * 1.38)
+      halo.addColorStop(0, `rgba(${CY},0.30)`)
+      halo.addColorStop(0.22, `rgba(${MG},0.12)`)
+      halo.addColorStop(1, `rgba(${MG},0)`)
       ctx.fillStyle = halo
-      ctx.beginPath(); ctx.arc(cx, cy, R * 1.32, 0, Math.PI * 2); ctx.fill()
+      ctx.beginPath(); ctx.arc(cx, cy, R * 1.38, 0, Math.PI * 2); ctx.fill()
 
-      // Planet body, lit from the upper left, night side to the lower right
+      // Orbital rings: back halves first (hidden behind the planet later)
+      // ring of radius `rad` (planet radii), tilted `tilt` rad toward the viewer
+      const ringPt = (tilt, a, rad) => [cx + Math.cos(a) * rad * R, cy + Math.sin(a) * rad * Math.sin(tilt) * R, Math.sin(a) * Math.cos(tilt)]
+      const orbit = (tilt, rad, col, front) => {
+        ctx.beginPath()
+        let on = false
+        for (let k = 0; k <= 120; k++) {
+          const [sx, sy, oz] = ringPt(tilt, k / 120 * Math.PI * 2, rad)
+          if (front ? oz >= 0 : oz < 0) { on ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); on = true } else on = false
+        }
+        ctx.strokeStyle = col; ctx.stroke()
+      }
+      ctx.lineWidth = 1
+      orbit(0.32, 1.22, `rgba(${MG},0.16)`, false); orbit(0.2, 1.36, `rgba(${CY},0.12)`, false)
+
+      // Planet body: near-black core, cyan light from upper left
       const body = ctx.createRadialGradient(cx - R * 0.42, cy - R * 0.48, R * 0.05, cx, cy, R)
-      body.addColorStop(0, '#163a57')
-      body.addColorStop(0.55, '#0b2033')
-      body.addColorStop(1, '#040b14')
+      body.addColorStop(0, '#0d2140')
+      body.addColorStop(0.55, '#080f24')
+      body.addColorStop(1, '#030512')
       ctx.fillStyle = body
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill()
 
       ctx.save()
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip()
 
-      // Graticule (every 15°), front hemisphere only
+      // Dot-matrix lattice, brighter toward the viewer
+      const bands = [[], [], []]
+      for (let i = 0; i < DOTS; i++) {
+        const o = i * 4
+        const [x, y, z] = project(dLat[o], dLat[o + 1], dLat[o + 2], dLat[o + 3])
+        if (z <= 0.2) continue
+        bands[z > 0.66 ? 2 : z > 0.4 ? 1 : 0].push(x, y)
+      }
+      const ds = Math.max(1, R / 300)
+      for (let b = 0; b < 3; b++) {
+        ctx.fillStyle = `rgba(110,190,255,${[0.10, 0.17, 0.26][b]})`
+        ctx.beginPath()
+        const arr = bands[b]
+        for (let k = 0; k < arr.length; k += 2) ctx.rect(arr[k] - ds * 0.6, arr[k + 1] - ds * 0.6, ds * 1.2, ds * 1.2)
+        ctx.fill()
+      }
+
+      // Graticule (every 15°), front hemisphere only — magenta wireframe
       ctx.lineWidth = 0.6
-      ctx.strokeStyle = 'rgba(148,197,232,0.075)'
+      ctx.strokeStyle = `rgba(${MG},0.10)`
       ctx.beginPath()
       for (let lat = -75; lat <= 75; lat += 15) {
         let on = false
@@ -185,12 +225,21 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
       }
       ctx.stroke()
 
+      // Horizontal hologram scan band rolling down the planet
+      if (!reduced) {
+        const bandY = cy - R + ((t * 0.18) % 1) * R * 2
+        const hb = ctx.createLinearGradient(0, bandY - R * 0.22, 0, bandY + 4)
+        hb.addColorStop(0, `rgba(${CY},0)`); hb.addColorStop(1, `rgba(${CY},0.10)`)
+        ctx.fillStyle = hb; ctx.fillRect(cx - R, bandY - R * 0.22, R * 2, R * 0.22 + 4)
+        ctx.fillStyle = `rgba(${CY},0.35)`; ctx.fillRect(cx - R, bandY, R * 2, 1)
+      }
+
       // Scanning beam: a meridian that sweeps the visible face
       const sweepLng = reduced ? null : (-yaw + Math.sin(t * 0.32) * 1.25)
       if (sweepLng != null) {
         const cL = Math.cos(sweepLng), sL = Math.sin(sweepLng)
         ctx.lineWidth = 1.4
-        ctx.strokeStyle = 'rgba(94,234,212,0.45)'
+        ctx.strokeStyle = `rgba(${CY},0.55)`
         ctx.beginPath()
         let on = false
         for (let k = 0; k <= 60; k++) {
@@ -245,18 +294,52 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
           const [sx, sy, z] = project(cl[i], sl[i], cg[i], sg[i])
           if (z <= 0.15) continue
           const q = cyc / 0.6
-          ctx.strokeStyle = `rgba(94,234,212,${(0.55 * (1 - q) * Math.min(1, z * 2)).toFixed(3)})`
+          ctx.strokeStyle = `rgba(${CY},${(0.65 * (1 - q) * Math.min(1, z * 2)).toFixed(3)})`
           ctx.beginPath(); ctx.ellipse(sx, sy, 2 + q * 12, (2 + q * 12) * Math.max(0.35, z), 0, 0, Math.PI * 2); ctx.stroke()
         }
       }
 
-      // Limb light: the thin bright edge of the atmosphere
+      // Front halves of the orbital rings
+      ctx.lineWidth = 1.2
+      orbit(0.32, 1.22, `rgba(${MG},0.45)`, true); orbit(0.2, 1.36, `rgba(${CY},0.32)`, true)
+      // satellites riding the rings
+      if (!reduced) {
+        for (const [tilt, a, rad, col] of [[0.32, t * 0.22, 1.22, MG], [0.2, -t * 0.15 + 2, 1.36, CY]]) {
+          const [sx, sy, oz] = ringPt(tilt, a, rad)
+          if (oz < 0 && Math.hypot(sx - cx, sy - cy) < R) continue
+          ctx.fillStyle = `rgba(${col},0.95)`; ctx.fillRect(sx - 2, sy - 2, 4, 4)
+          ctx.fillStyle = `rgba(${col},0.18)`; ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.fill()
+        }
+      }
+
+      // Neon limb: wide soft pass + crisp line
       const rim = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R)
-      rim.addColorStop(0, 'rgba(165,243,252,0.85)')
-      rim.addColorStop(0.5, 'rgba(56,189,248,0.35)')
-      rim.addColorStop(1, 'rgba(56,189,248,0.05)')
-      ctx.strokeStyle = rim; ctx.lineWidth = 1.6
+      rim.addColorStop(0, `rgba(${CY},0.95)`)
+      rim.addColorStop(0.55, `rgba(${MG},0.55)`)
+      rim.addColorStop(1, `rgba(${MG},0.08)`)
+      ctx.strokeStyle = rim
+      ctx.globalAlpha = 0.22; ctx.lineWidth = 7
+      ctx.beginPath(); ctx.arc(cx, cy, R + 1, 0, Math.PI * 2); ctx.stroke()
+      ctx.globalAlpha = 1; ctx.lineWidth = 1.6
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke()
+
+      // Targeting ring: rotating ticks + bracket arcs around the planet
+      {
+        const r1 = R * 1.09, rot = reduced ? 0 : t * 0.04
+        ctx.strokeStyle = `rgba(${CY},0.28)`; ctx.lineWidth = 1
+        ctx.beginPath()
+        for (let k = 0; k < 120; k++) {
+          const a = rot + k / 120 * Math.PI * 2, L = k % 10 === 0 ? 10 : 4
+          ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1)
+          ctx.lineTo(cx + Math.cos(a) * (r1 + L), cy + Math.sin(a) * (r1 + L))
+        }
+        ctx.stroke()
+        ctx.strokeStyle = `rgba(${MG},0.55)`; ctx.lineWidth = 2
+        for (let k = 0; k < 3; k++) {
+          const a0 = -rot * 1.6 + k * Math.PI * 2 / 3
+          ctx.beginPath(); ctx.arc(cx, cy, R * 1.04, a0, a0 + 0.42); ctx.stroke()
+        }
+      }
 
       // Tour reticle on the current real site
       if (tourI >= 0 && stops[tourI]) {
@@ -270,14 +353,15 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
           if (A > 0) {
             const r = 16 + (1 - since) * 22
             ctx.save(); ctx.globalAlpha = A
-            ctx.strokeStyle = 'rgba(165,243,252,0.95)'; ctx.lineWidth = 1.4
+            ctx.strokeStyle = `rgba(${CY},0.95)`; ctx.lineWidth = 1.4
             ctx.translate(sx, sy); ctx.rotate(t * 0.8)
             for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(0, 0, r, k * Math.PI / 2 + 0.2, k * Math.PI / 2 + 1.1); ctx.stroke() }
             ctx.rotate(-t * 0.8)
-            ctx.fillStyle = '#e6fffb'; ctx.beginPath(); ctx.arc(0, 0, 2.6, 0, Math.PI * 2); ctx.fill()
+            ctx.fillStyle = '#eaffff'; ctx.beginPath(); ctx.arc(0, 0, 2.6, 0, Math.PI * 2); ctx.fill()
+            ctx.strokeStyle = `rgba(${MG},0.8)`; ctx.beginPath(); ctx.moveTo(-r - 10, 0); ctx.lineTo(-r - 3, 0); ctx.moveTo(r + 3, 0); ctx.lineTo(r + 10, 0); ctx.moveTo(0, -r - 10); ctx.lineTo(0, -r - 3); ctx.moveTo(0, r + 3); ctx.lineTo(0, r + 10); ctx.stroke()
             // leader line + label
             const lx = 34, ly = -34
-            ctx.strokeStyle = 'rgba(165,243,252,0.6)'; ctx.lineWidth = 1
+            ctx.strokeStyle = `rgba(${MG},0.7)`; ctx.lineWidth = 1
             ctx.beginPath(); ctx.moveTo(r * 0.7, -r * 0.7); ctx.lineTo(lx, ly); ctx.lineTo(lx + 14, ly); ctx.stroke()
             ctx.font = '600 12.5px "DM Sans", system-ui, sans-serif'
             const name = String(st.name || '').slice(0, 34)
@@ -290,11 +374,13 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
             // keep the label inside the canvas
             const shift = Math.min(0, W - (sx + bx + bw) - 8)
             ctx.translate(shift, 0)
-            ctx.fillStyle = 'rgba(4,12,22,0.82)'; ctx.strokeStyle = 'rgba(94,234,212,0.45)'
-            ctx.beginPath(); ctx.roundRect(bx, by, bw, 40, 8); ctx.fill(); ctx.stroke()
+            // cut-corner neon tag
+            ctx.fillStyle = 'rgba(6,4,20,0.86)'; ctx.strokeStyle = `rgba(${CY},0.6)`
+            ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + bw - 10, by); ctx.lineTo(bx + bw, by + 10); ctx.lineTo(bx + bw, by + 40); ctx.lineTo(bx + 10, by + 40); ctx.lineTo(bx, by + 30); ctx.closePath(); ctx.fill(); ctx.stroke()
+            ctx.fillStyle = `rgba(${MG},0.9)`; ctx.fillRect(bx, by, 3, 22)
             ctx.fillStyle = '#e8f1fa'; ctx.font = '600 12.5px "DM Sans", system-ui, sans-serif'
             ctx.fillText(name, bx + 10, by + 17)
-            ctx.fillStyle = 'rgba(94,234,212,0.9)'; ctx.font = '500 10px ui-monospace, Menlo, monospace'
+            ctx.fillStyle = `rgba(${CY},0.95)`; ctx.font = '500 10px ui-monospace, Menlo, monospace'
             ctx.fillText(sub, bx + 10, by + 32)
             ctx.restore()
           }
@@ -304,8 +390,9 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
       // Hover ring + tooltip
       if (best >= 0) {
         const [sx, sy] = project(cl[best], sl[best], cg[best], sg[best])
-        ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.5
-        ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.stroke()
+        ctx.strokeStyle = `rgba(${MG},0.95)`; ctx.lineWidth = 1.5
+        ctx.strokeRect(sx - 8, sy - 8, 16, 16)
+        ctx.beginPath(); ctx.moveTo(sx - 14, sy); ctx.lineTo(sx - 9, sy); ctx.moveTo(sx + 9, sy); ctx.lineTo(sx + 14, sy); ctx.stroke()
         if (tipRef.current) { tipRef.current.style.left = `${sx}px`; tipRef.current.style.top = `${sy}px` }
         if (best !== hoverIdx) {
           const p = points[best]
