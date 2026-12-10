@@ -81,6 +81,12 @@ export function drawPerson(ctx, o) {
   const Y = (ly) => cy - bobY + ly * s
   const W = (w) => w * s
 
+  // Fine warm ink line around every shape: what turns flat gradient blobs
+  // into an illustrated figure. Scales with the figure, never below ~0.5px.
+  const ink = (a = 0.42) => {
+    if (s < 0.55) return
+    ctx.strokeStyle = `rgba(36,22,14,${a})`; ctx.lineWidth = Math.max(0.5, W(0.7)); ctx.lineJoin = 'round'; ctx.stroke()
+  }
   // volumetric cylinder-shaded limb between local points, round caps
   const limb = (lax, lay, lbx, lby, wa, wb, col) => {
     const ax = X(lax), ay = Y(lay), bx = X(lbx), by = Y(lby)
@@ -94,7 +100,7 @@ export function drawPerson(ctx, o) {
     const mx = (ax + bx) / 2, my = (ay + by) / 2, ww = (WA + WB) * 1.3
     const g = ctx.createLinearGradient(mx - ww, my, mx + ww, my)
     g.addColorStop(0, shade(col, -30)); g.addColorStop(0.5, col); g.addColorStop(1, shade(col, 22))
-    ctx.fillStyle = g; ctx.fill()
+    ctx.fillStyle = g; ctx.fill(); ink(0.32)
   }
   const ball = (lx, ly, r, col) => {
     const bx = X(lx), by = Y(ly), R = W(r)
@@ -119,7 +125,23 @@ export function drawPerson(ctx, o) {
     const mx = (ax + bx) / 2, ww = (WA + WB) * 1.4
     const g = ctx.createLinearGradient(mx - ww, ay, mx + ww, ay)
     g.addColorStop(0, shade(col, -30)); g.addColorStop(0.5, col); g.addColorStop(1, shade(col, 20))
-    ctx.fillStyle = g; ctx.fill()
+    ctx.fillStyle = g; ctx.fill(); ink(0.32)
+    // trouser crease catching the light down the front of the leg
+    ctx.strokeStyle = 'rgba(255,225,180,0.16)'; ctx.lineWidth = W(0.7)
+    ctx.beginPath(); ctx.moveTo(ax + nx * WA * 0.25, ay + W(4)); ctx.quadraticCurveTo(cxp, cyp, bx + nx * WB * 0.25, by - W(3)); ctx.stroke()
+  }
+  // A hand, not a ball: a mitten shape aligned with the forearm, with a thumb
+  // on the facing side and a knuckle highlight.
+  const hand = (ex, ey, wx, wy, col) => {
+    const ax = X(ex), ay = Y(ey), bx = X(wx), by = Y(wy)
+    const ang = Math.atan2(by - ay, bx - ax)
+    ctx.save(); ctx.translate(bx, by); ctx.rotate(ang)
+    ctx.fillStyle = col
+    ctx.beginPath(); ctx.ellipse(W(1.6), 0, W(3.0), W(2.1), 0, 0, TAU); ctx.fill(); ink(0.3)
+    ctx.beginPath(); ctx.ellipse(W(0.9), W(1.7) * -F, W(1.5), W(0.85), -0.6 * F, 0, TAU); ctx.fill()
+    ctx.fillStyle = 'rgba(255,230,200,0.25)'
+    ctx.beginPath(); ctx.ellipse(W(2.2), W(-0.6), W(1.4), W(0.6), 0, 0, TAU); ctx.fill()
+    ctx.restore()
   }
 
   // ── forward kinematics ──
@@ -180,11 +202,19 @@ export function drawPerson(ctx, o) {
     hipDrop = 46 // lower the pelvis onto the origin so the butt sits on the seat
     if (!armRA) armRA = { s: 0.3, e: 0.4 }
     if (!armLA) armLA = { s: 0.25, e: 0.4 }
-  } else { // stand — single straight pendulum legs, slight stance
-    const mk = (dx, sw) => ({ hip: [dx, hipY], ankle: [dx + Math.sin(sw) * 46, hipY + Math.cos(sw) * 46], bow: 1.5 })
-    legs = [mk(-hipDX, -0.05), mk(hipDX, 0.05)]
-    if (!armRA) armRA = { s: 0.12 + breath * 0.02 + idleArm, e: 0.16 }
-    if (!armLA) armLA = { s: 0.1 - idleArm * 0.8, e: 0.16 }
+  } else { // stand — relaxed contrapposto: one leg carries the weight, the
+    // other rests with a soft knee and the foot set slightly forward, which
+    // is what stops a standing figure reading as a wooden peg.
+    const relaxNear = Math.sin(ph0 * 3.1) > 0
+    const straight = (dx, sw) => ({ hip: [dx, hipY], ankle: [dx + Math.sin(sw) * 46, hipY + Math.cos(sw) * 46], bow: 1.2 })
+    const relaxed = (dx) => {
+      const knee = seg(dx, hipY, 0.2, 23.5)
+      const ankle = seg(knee[0], knee[1], -0.1, 22.2)
+      return { hip: [dx, hipY], knee, ankle }
+    }
+    legs = relaxNear ? [straight(-hipDX, -0.06), relaxed(hipDX)] : [relaxed(-hipDX), straight(hipDX, 0.06)]
+    if (!armRA) armRA = { s: 0.12 + breath * 0.02 + idleArm, e: 0.3 }
+    if (!armLA) armLA = { s: 0.08 - idleArm * 0.8, e: 0.28 }
   }
 
   // ── EVERY figure breathes, including ones the scene poses explicitly ──
@@ -227,14 +257,21 @@ export function drawPerson(ctx, o) {
     } else { // single smooth pendulum leg (walk / stand) — no joint
       curvedLeg(L.hip[0], L.hip[1] + hipDrop, L.ankle[0], L.ankle[1] + hipDrop, 5.0, 3.3, pcol, L.bow || 0)
     }
-    // shoe
-    const shoeCol = far ? '#2a2018' : '#332619'
+    // boot: shaft, rounded toe, heel and a lighter sole edge
+    const shoeCol = far ? '#2a2018' : '#3a2a1c'
     ctx.save()
     const ax = X(L.ankle[0]), ay = Y(L.ankle[1] + hipDrop)
+    ctx.translate(ax, ay); ctx.scale(F, 1)
     ctx.fillStyle = shoeCol
-    ctx.beginPath(); ctx.ellipse(ax + F * W(3), ay + W(1), W(6), W(3.4), 0, 0, TAU); ctx.fill()
-    ctx.fillStyle = 'rgba(255,220,160,0.22)'
-    ctx.beginPath(); ctx.ellipse(ax + F * W(2), ay - W(0.6), W(3), W(1.2), 0, 0, TAU); ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(W(-3.2), W(-3.4)); ctx.lineTo(W(2.4), W(-3.4))
+    ctx.quadraticCurveTo(W(3.2), W(-1.2), W(6.4), W(-0.6))
+    ctx.quadraticCurveTo(W(9.2), W(0), W(9), W(2.4))
+    ctx.lineTo(W(-3.6), W(2.4)); ctx.closePath(); ctx.fill(); ink(0.4)
+    ctx.fillStyle = far ? '#5a4632' : '#7a6248'
+    ctx.fillRect(W(-3.6), W(1.4), W(12.6), W(1.2))
+    ctx.fillStyle = 'rgba(255,220,160,0.25)'
+    ctx.beginPath(); ctx.ellipse(W(5.2), W(-1.2), W(2.2), W(0.8), 0.2, 0, TAU); ctx.fill()
     ctx.restore()
   }
   drawLeg(legs[0], true)
@@ -254,9 +291,11 @@ export function drawPerson(ctx, o) {
     // small shoulder cap rounds the joint without reading as a shoulder pad
     ball(sx, shByAdj + 3.5, 3.3, jc)
     limb(sx, shByAdj + 3, elbow[0], elbow[1], 3.8, 3.1, jc)
-    // cuff + hand
-    limb(elbow[0], elbow[1], wrist[0], wrist[1], 3.1, 2.7, jc)
-    ball(wrist[0], wrist[1], 3.1, far ? shade(skin, -10) : skin)
+    // forearm sleeve, darker cuff band, then the hand
+    limb(elbow[0], elbow[1], wrist[0], wrist[1], 3.3, 2.8, jc)
+    const cuff = seg(elbow[0], elbow[1], A.s + A.e, 12.6)
+    limb(cuff[0], cuff[1], wrist[0], wrist[1], 2.95, 2.85, shade(jc, -22))
+    hand(elbow[0], elbow[1], wrist[0], wrist[1], far ? shade(skin, -12) : skin)
     return wrist
   }
   drawArm(armLA, true)
@@ -273,11 +312,19 @@ export function drawPerson(ctx, o) {
   ctx.closePath()
   const tg = ctx.createLinearGradient(X(-shHW), 0, X(shHW), 0)
   tg.addColorStop(0, shade(jacket, -30)); tg.addColorStop(0.5, jacket); tg.addColorStop(1, shade(jacket, 20))
-  ctx.fillStyle = tg; ctx.fill()
+  ctx.fillStyle = tg; ctx.fill(); ink(0.45)
+
   // vertical form shadow low
   const tvg = ctx.createLinearGradient(0, Y(shByAdj), 0, Y(hipYAdj))
   tvg.addColorStop(0, 'rgba(255,235,200,0.12)'); tvg.addColorStop(1, 'rgba(20,14,8,0.16)')
   ctx.fillStyle = tvg; ctx.fill()
+  // hem band + chest pocket + fold (no clipping: clips are costly per figure)
+  ctx.strokeStyle = shade(jacket, -24); ctx.lineWidth = W(3.6); ctx.lineCap = 'butt'
+  ctx.beginPath(); ctx.moveTo(X(-waistHW + 0.4), Y(hipYAdj - 0.2)); ctx.lineTo(X(waistHW - 0.4), Y(hipYAdj - 0.2)); ctx.stroke()
+  ctx.strokeStyle = shade(jacket, -36); ctx.lineWidth = W(0.7)
+  ctx.beginPath(); ctx.moveTo(X(3.5), Y(shByAdj + 8)); ctx.lineTo(X(9), Y(shByAdj + 8)); ctx.lineTo(X(9), Y(shByAdj + 13)); ctx.lineTo(X(3.5), Y(shByAdj + 13)); ctx.stroke()
+  ctx.strokeStyle = 'rgba(30,18,10,0.18)'; ctx.lineWidth = W(0.9)
+  ctx.beginPath(); ctx.moveTo(X(-6), Y(hipYAdj - 5)); ctx.quadraticCurveTo(X(-4), Y(hipYAdj - 12), X(-7), Y(hipYAdj - 18)); ctx.stroke()
   // collar + zip
   ctx.strokeStyle = shade(jacket, -34); ctx.lineWidth = W(1.4)
   ctx.beginPath(); ctx.moveTo(X(0), Y(shByAdj - 3)); ctx.lineTo(X(0), Y(hipYAdj)); ctx.stroke()
@@ -296,9 +343,17 @@ export function drawPerson(ctx, o) {
     ctx.moveTo(X(waistHW - 1.5), Y(hipYAdj + 1))
     ctx.quadraticCurveTo(X(shHW - 1), Y((shByAdj + hipYAdj) / 2), X(shHW - 2.5), Y(shByAdj + 1))
     ctx.lineTo(X(3.5), Y(shByAdj - 1)); ctx.lineTo(X(3.5), Y(hipYAdj + 1)); ctx.closePath()
-    ctx.fillStyle = '#f2c832'; ctx.fill()
-    ctx.strokeStyle = 'rgba(230,240,245,0.9)'; ctx.lineWidth = W(1.6)
-    ctx.beginPath(); ctx.moveTo(X(-shHW + 2), Y(shByAdj + 8)); ctx.lineTo(X(-4), Y(shByAdj + 7)); ctx.moveTo(X(4), Y(shByAdj + 7)); ctx.lineTo(X(shHW - 2), Y(shByAdj + 8)); ctx.stroke()
+    const vg = ctx.createLinearGradient(X(-shHW), 0, X(shHW), 0)
+    vg.addColorStop(0, '#c99a12'); vg.addColorStop(0.5, '#f0c41c'); vg.addColorStop(1, '#ffe46a')
+    ctx.fillStyle = vg; ctx.fill(); ink(0.35)
+    // two silver retro-reflective bands per panel that flare in the low sun
+    ctx.lineCap = 'butt'
+    for (const [yy, hw] of [[shByAdj + 10, shHW - 2.6], [hipYAdj - 7, waistHW + 0.6]]) {
+      ctx.strokeStyle = 'rgba(214,222,228,0.95)'; ctx.lineWidth = W(2.3)
+      ctx.beginPath(); ctx.moveTo(X(-hw), Y(yy)); ctx.lineTo(X(-3.6), Y(yy)); ctx.moveTo(X(3.6), Y(yy)); ctx.lineTo(X(hw), Y(yy)); ctx.stroke()
+      ctx.strokeStyle = 'rgba(255,246,220,0.8)'; ctx.lineWidth = W(0.8)
+      ctx.beginPath(); ctx.moveTo(X(3.6), Y(yy - 0.5)); ctx.lineTo(X(hw), Y(yy - 0.5)); ctx.stroke()
+    }
   }
 
   // near leg + near arm (in front)
@@ -312,12 +367,14 @@ export function drawPerson(ctx, o) {
   // neck
   ctx.fillStyle = shade(skin, -14)
   ctx.beginPath(); ctx.moveTo(X(-3), Y(shByAdj - 2)); ctx.lineTo(X(-2.4), Y(shByAdj - 8)); ctx.lineTo(X(2.4 + hx), Y(shByAdj - 8)); ctx.lineTo(X(3), Y(shByAdj - 2)); ctx.closePath(); ctx.fill()
-  // head
+  // head (drawn at 0.88 scale about its centre: adult proportions, ~1/7.5 of
+  // the height, instead of a big toy-like head)
   const headX = X(hx), headY = Y(hcy)
+  ctx.save(); ctx.translate(headX, headY + W(1.6)); ctx.scale(0.88, 0.88); ctx.translate(-headX, -headY - W(1.6))
   const hg = ctx.createRadialGradient(headX + W(3), headY - W(3), W(1), headX, headY, W(8.8))
   hg.addColorStop(0, shade(skin, 24)); hg.addColorStop(0.65, skin); hg.addColorStop(1, shade(skin, -26))
   ctx.fillStyle = hg
-  ctx.beginPath(); ctx.ellipse(headX, headY, W(7.5), W(8.7), 0, 0, TAU); ctx.fill()
+  ctx.beginPath(); ctx.ellipse(headX, headY, W(7.5), W(8.7), 0, 0, TAU); ctx.fill(); ink(0.4)
   // jaw taper (chin)
   ctx.beginPath(); ctx.moveTo(X(hx - 5.5), Y(hcy + 4)); ctx.quadraticCurveTo(X(hx + 1), Y(hcy + 10), X(hx + 6), Y(hcy + 3.5)); ctx.quadraticCurveTo(X(hx + 3), Y(hcy + 8), X(hx - 2), Y(hcy + 8)); ctx.quadraticCurveTo(X(hx - 4.5), Y(hcy + 7), X(hx - 5.5), Y(hcy + 4)); ctx.closePath(); ctx.fillStyle = hg; ctx.fill()
   // ear (back side)
@@ -354,6 +411,7 @@ export function drawPerson(ctx, o) {
 
   // hat over hair
   if (o.hat && o.hat !== 'none') drawHat(ctx, o.hat, X, Y, W, hx, hcy, F)
+  ctx.restore()
 
   return { nearWrist: { x: X(nearWrist[0]), y: Y(nearWrist[1]) }, head: { x: headX, y: headY } }
 }

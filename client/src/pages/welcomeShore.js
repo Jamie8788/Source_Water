@@ -324,6 +324,12 @@ export const shoreScene = {
     return {
       par: { x: 0, y: 0 },
       glints,
+      // wind-ripple streaks: dense and fine near the horizon, longer and
+      // bolder toward the viewer (real perspective on a wave field)
+      streaks: makeParticles(170, () => {
+        const q = Math.pow(rnd(), 1.35)
+        return { x: rnd() * (VW + 200) - 100, q, ph: rnd() * TAU, sp: 0.6 + rnd() * 1.2, len: 0.6 + rnd() * 0.8 }
+      }),
       swells: makeParticles(14, (i) => ({
         x: rnd() * VW, y: HZ + 30 + rnd() * 240, rx: 160 + rnd() * 260,
         v: 4 + rnd() * 7, dark: i % 2,
@@ -551,18 +557,35 @@ export const shoreScene = {
           const gap = Math.sin(t * 3 + i * 2 + d) // random shimmer on/off
           if (gap < -0.35) continue
           ctx.fillStyle = `rgba(255,222,158,${rowA.toFixed(3)})`
-          ctx.beginPath(); ctx.ellipse(cxr + wob + off * (34 + i * 2), y, dw, 1.8 + i * 0.14, 0, 0, TAU); ctx.fill()
+          ctx.beginPath(); ctx.ellipse(cxr + wob + off * (34 + i * 2), y, dw * (1.2 + q * 0.6), 0.9 + q * 1.1, 0, 0, TAU); ctx.fill()
         }
       }
       ctx.restore()
 
-      // broad drifting swells (shadow + light lobes — no stroke lines)
-      for (const sw of s.swells) {
-        sw.x -= sw.v * dt
-        if (sw.x < -sw.rx - 100) sw.x = VW + sw.rx
-        const a = 0.045 * (1 - (sw.y - HZ) / 380 * 0.4)
-        ctx.fillStyle = sw.dark ? `rgba(16,44,64,${a.toFixed(3)})` : `rgba(240,248,255,${(a * 0.9).toFixed(3)})`
-        ctx.beginPath(); ctx.ellipse(sw.x, sw.y, sw.rx, 7 + (sw.y - HZ) * 0.03, 0, 0, TAU); ctx.fill()
+      // wind ripples: each streak is a lit wave crest over its own shadow
+      // trough, drifting with the wind and breathing in and out of view. This
+      // replaces the old oval "swell" blobs, which read as plates on the water.
+      ctx.lineCap = 'round'
+      for (const w of s.streaks) {
+        const y = HZ + 5 + w.q * 300
+        w.x -= (4 + w.q * 10) * dt
+        if (w.x < -120) w.x = VW + 100
+        const vis = 0.5 + 0.5 * Math.sin(t * w.sp + w.ph)
+        if (vis < 0.15) continue
+        const L = (6 + w.q * 58) * w.len * (0.7 + vis * 0.3)
+        const x = w.x + Math.sin(t * 0.6 + w.ph) * 4
+        const lw = 0.5 + w.q * 0.9
+        // warmer, sky-tinted crests far away; cooler and clearer up close
+        const near = w.q
+        // trough: a shorter, offset shadow so crest + trough never close into a lozenge
+        ctx.strokeStyle = `rgba(12,40,58,${(0.10 * vis * (0.5 + near)).toFixed(3)})`
+        ctx.lineWidth = lw
+        ctx.beginPath(); ctx.moveTo(x - L * 0.15, y + lw * 1.6); ctx.quadraticCurveTo(x + L * 0.1, y + lw * 1.6 + 0.6, x + L * 0.38, y + lw * 1.4); ctx.stroke()
+        ctx.strokeStyle = near < 0.35
+          ? `rgba(255,222,180,${(0.2 * vis).toFixed(3)})`
+          : `rgba(214,236,246,${(0.15 * vis * (1.2 - near * 0.5)).toFixed(3)})`
+        ctx.lineWidth = lw * 0.8
+        ctx.beginPath(); ctx.moveTo(x - L * 0.42, y); ctx.quadraticCurveTo(x, y - 0.6 - near, x + L * 0.42, y); ctx.stroke()
       }
 
       // live glitter field in the sun corridor — small, sparse, never a sheet
@@ -749,77 +772,10 @@ export const shoreScene = {
         ctx.beginPath(); ctx.moveTo(ox - 46, 563); ctx.quadraticCurveTo(ox - 22, 566, ox, 561); ctx.stroke()
       }
 
-      // ── a loose school under the open water: bodies FLEX as they swim and
-      //    the deeper fish (nearer the horizon) fade into the water ──
-      for (let i = 0; i < 9; i++) {
-        const speed = 20 + (i % 4) * 9
-        const dir = i % 2 ? 1 : -1
-        const span = VW + 240
-        const march = (t * speed + i * 271) % span
-        const fx = dir > 0 ? march - 120 : VW + 120 - march
-        const lane = 442 + ((i * 37) % 92)
-        const fy = lane + Math.sin(t * 0.7 + i) * 5
-        const sz = 0.6 + (i % 3) * 0.22
-        const depth = clamp((fy - 442) / 92, 0, 1) // 0 = deep/far, 1 = shallow/near
-        const A = 0.2 + depth * 0.52 // deeper → fainter (occluded by water)
-        const ty = Math.sin(t * 6 + i * 1.3) * 6 // tail swing
-        ctx.save(); ctx.translate(fx, fy); ctx.scale(dir * sz, sz)
-        // flexing lens body from nose (+x) to tail base (−x, swung by ty)
-        ctx.fillStyle = `rgba(44,66,66,${A.toFixed(3)})`
-        ctx.beginPath(); ctx.moveTo(15, 0)
-        ctx.quadraticCurveTo(0, -4.6, -12, ty)
-        ctx.quadraticCurveTo(0, 4.6, 15, 0); ctx.closePath(); ctx.fill()
-        // forked tail at the swung base
-        ctx.beginPath(); ctx.moveTo(-12, ty); ctx.lineTo(-22, ty - 5); ctx.lineTo(-18, ty); ctx.lineTo(-22, ty + 5); ctx.closePath(); ctx.fill()
-        // dorsal fin, back sheen, eye
-        ctx.fillStyle = `rgba(60,90,88,${(A * 0.9).toFixed(3)})`
-        ctx.beginPath(); ctx.moveTo(0, -3.4); ctx.lineTo(7, -8); ctx.lineTo(8, -3.6); ctx.closePath(); ctx.fill()
-        ctx.fillStyle = `rgba(210,232,226,${(A * 0.5).toFixed(3)})`
-        ctx.beginPath(); ctx.ellipse(4, -1.2, 6, 1.2, 0, 0, TAU); ctx.fill()
-        ctx.fillStyle = `rgba(10,18,20,${A.toFixed(3)})`; ctx.beginPath(); ctx.arc(10, -0.8, 1, 0, TAU); ctx.fill()
-        ctx.restore()
-        if (depth > 0.55) { // only near-surface fish leave a trace overhead
-          ctx.strokeStyle = `rgba(230,242,238,${(0.08 * depth).toFixed(3)})`; ctx.lineWidth = 1.1
-          ctx.beginPath(); ctx.ellipse(fx, fy - 3, 15 * sz, 3.5, 0, 0, TAU); ctx.stroke()
-        }
-      }
-
-      // ── LAKE STURGEON — the ancient giant of the Great Lakes. It cruises
-      //    deep and slow as a big shadow, then every so often its ridged back
-      //    rolls up and breaks the surface with a wake. (A real freshwater
-      //    showpiece — no ocean animals here.)
-      {
-        const period = 48, st = (t % period) / period // one very slow pass
-        const sx = VW + 160 - st * (VW + 320)           // drifts right → left
-        const roll = Math.max(0, Math.sin((st - 0.5) * Math.PI * 2)) // surfaces mid-pass
-        const baseY = 516, sy = baseY - roll * 24
-        const A = 0.26 + roll * 0.44                     // a shadow, clearer on the roll
-        const wag = Math.sin(t * 2.0) * 5
-        ctx.save(); ctx.translate(sx, sy); ctx.scale(-1, 1); ctx.rotate(-roll * 0.05)
-        ctx.fillStyle = `rgba(60,72,66,${A.toFixed(3)})`
-        ctx.beginPath() // long tapered body, pointed snout at +x
-        ctx.moveTo(56, 0)
-        ctx.quadraticCurveTo(12, -12, -34, -4)
-        ctx.quadraticCurveTo(12, 12, 56, 0)
-        ctx.closePath(); ctx.fill()
-        ctx.beginPath() // heterocercal (shark-like) tail, long upper lobe
-        ctx.moveTo(-34, -4); ctx.lineTo(-60, -16 + wag); ctx.lineTo(-45, -1)
-        ctx.lineTo(-53, 9 + wag * 0.5); ctx.lineTo(-34, 2); ctx.closePath(); ctx.fill()
-        ctx.fillStyle = `rgba(46,58,52,${A.toFixed(3)})` // dorsal scute ridge
-        for (let k = 0; k < 6; k++) { const px = 40 - k * 12; ctx.beginPath(); ctx.moveTo(px, -7); ctx.lineTo(px - 4, -3); ctx.lineTo(px + 4, -3); ctx.closePath(); ctx.fill() }
-        ctx.beginPath(); ctx.moveTo(-22, -5); ctx.lineTo(-30, -15); ctx.lineTo(-14, -6); ctx.closePath(); ctx.fill() // dorsal fin
-        ctx.beginPath(); ctx.moveTo(20, 4); ctx.lineTo(8, 15); ctx.lineTo(26, 7); ctx.closePath(); ctx.fill() // pectoral fin
-        ctx.strokeStyle = `rgba(52,62,58,${A.toFixed(3)})`; ctx.lineWidth = 1 // barbels under the snout
-        ctx.beginPath(); ctx.moveTo(48, 4); ctx.lineTo(56, 9); ctx.moveTo(44, 5); ctx.lineTo(51, 10); ctx.stroke()
-        ctx.fillStyle = `rgba(16,22,20,${A.toFixed(3)})`; ctx.beginPath(); ctx.arc(38, -2, 1.5, 0, TAU); ctx.fill() // eye
-        ctx.restore()
-        if (roll > 0.28) { // surface wake + a ridge poking through when it rolls
-          ctx.strokeStyle = `rgba(240,248,255,${(0.26 * roll).toFixed(3)})`; ctx.lineWidth = 1.6
-          ctx.beginPath(); ctx.ellipse(sx, baseY - 18, 64 * roll, 8 * roll, 0, 0, TAU); ctx.stroke()
-          ctx.fillStyle = `rgba(74,88,80,${(0.5 * roll).toFixed(3)})`
-          ctx.beginPath(); ctx.moveTo(sx + 20, baseY - 20); ctx.lineTo(sx - 4, baseY - 20 - 22 * roll); ctx.lineTo(sx - 26, baseY - 20); ctx.closePath(); ctx.fill()
-        }
-      }
+      // (the open-water fish school was removed: from the shore, fish that far
+      //  out aren't visible, and drawn on top of the water they read as grey
+      //  sharks floating on the surface. Shallows fish, seen through clear
+      //  shallow water, stay.)
 
       // (removed the small in-water "swimming dog" — at this distance it read
       //  as a duck. The dog on land, walked on a leash, stays.)
@@ -850,7 +806,7 @@ export const shoreScene = {
       for (let i = 0; i < 7; i++) {
         const ax = 110 + i * 208 + Math.sin(i * 1.7) * 34
         const ay = shoreY(ax) - 22 - (i % 3) * 16
-        ctx.fillStyle = `rgba(66,104,60,${(0.14 + (i % 2) * 0.06).toFixed(3)})` // algae mat
+        ctx.fillStyle = `rgba(66,104,60,${(0.07 + (i % 2) * 0.04).toFixed(3)})` // algae mat
         ctx.beginPath(); ctx.ellipse(ax, ay + 2, 20 + (i % 3) * 9, 6 + (i % 2) * 2.5, 0.08, 0, TAU); ctx.fill()
         ctx.strokeStyle = 'rgba(80,128,74,0.5)'; ctx.lineWidth = 2; ctx.lineCap = 'round' // swaying fronds
         for (let b = 0; b < 4; b++) {
@@ -872,7 +828,10 @@ export const shoreScene = {
         ctx.strokeStyle = `rgba(255,244,200,${a.toFixed(3)})`
         ctx.lineWidth = 1.8
         const rw = 10 + (i % 4) * 5
-        ctx.beginPath(); ctx.ellipse(cx, cy, rw, rw * 0.34, 0.1, 0, TAU); ctx.stroke()
+        const a0 = (i * 1.3 + t * 0.4) % TAU
+        ctx.lineWidth = 1.2
+        ctx.beginPath(); ctx.ellipse(cx, cy, rw, rw * 0.3, 0.1, a0, a0 + 1.6); ctx.stroke()
+        ctx.beginPath(); ctx.ellipse(cx + rw * 0.7, cy + 2, rw * 0.6, rw * 0.2, -0.2, a0 + 2.6, a0 + 3.8); ctx.stroke()
       }
       ctx.restore()
       // fish gliding through the shallows — the body UNDULATES (a wave that
@@ -895,10 +854,10 @@ export const shoreScene = {
         const fsx = Math.abs(f.face) < 0.1 ? 0.1 * (f.face < 0 ? -1 : 1) : f.face
         ctx.save(); ctx.translate(f.x, fy); ctx.scale(fsx, 1)
         // soft shadow on the bed, following the body
-        ctx.fillStyle = 'rgba(52,68,64,0.34)'
+        ctx.fillStyle = 'rgba(30,60,70,0.14)'
         ctx.beginPath(); ctx.ellipse(1, 6, 11, 2.4, 0, 0, TAU); ctx.fill()
         // flexing body: nose (+x) → tail base (−x), bowed through the mid wave
-        ctx.fillStyle = 'rgba(94,120,112,0.62)'
+        ctx.fillStyle = 'rgba(40,86,96,0.26)'
         ctx.beginPath()
         ctx.moveTo(13, 0)
         ctx.quadraticCurveTo(1, midY - 4.4, -11, tailY)
@@ -913,7 +872,7 @@ export const shoreScene = {
         ctx.beginPath(); ctx.moveTo(-1, midY - 3.6); ctx.lineTo(5, midY - 7.4); ctx.lineTo(6, midY - 3.8); ctx.closePath(); ctx.fill()
         ctx.beginPath(); ctx.ellipse(4, 2.2, 3.2, 1.1, Math.sin(beat) * 0.5, 0, TAU); ctx.fill()
         // back sheen + eye
-        ctx.fillStyle = 'rgba(220,235,230,0.3)'
+        ctx.fillStyle = 'rgba(220,235,230,0.12)'
         ctx.beginPath(); ctx.ellipse(3, midY - 1.4, 6, 1.3, 0, 0, TAU); ctx.fill()
         ctx.fillStyle = 'rgba(12,20,22,0.55)'; ctx.beginPath(); ctx.arc(9, -0.7, 0.9, 0, TAU); ctx.fill()
         ctx.restore()
@@ -953,9 +912,12 @@ export const shoreScene = {
         ctx.lineWidth = 1.6 + build * 2.6
         ctx.lineCap = 'round'
         ctx.beginPath()
-        for (let x = -40; x <= VW + 40; x += 30) {
+        let on = false
+        for (let x = -40; x <= VW + 40; x += 15) {
           const y = shoreY(x) - off + Math.sin(x * 0.012 + t * 1.1 + b * 2) * 4
-          if (x === -40) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+          // the crest only shows where the wave is steep enough to catch light
+          const crest = Math.sin(x * 0.021 + b * 1.9 + t * 0.35) + Math.sin(x * 0.047 - b) * 0.6
+          if (crest > -0.2) { on ? ctx.lineTo(x, y) : ctx.moveTo(x, y); on = true } else on = false
         }
         ctx.stroke()
       }
@@ -1002,16 +964,30 @@ export const shoreScene = {
       ctx.restore()
 
       // ── foam: leading scalloped edge + dissolving older sheets ──
-      for (const [off, alpha, lw] of [[0, 0.85, 3.6], [1.8, 0.3, 2.2], [3.4, 0.14, 1.8]]) {
-        ctx.strokeStyle = `rgba(250,252,255,${alpha})`
-        ctx.lineWidth = lw; ctx.lineCap = 'round'
-        ctx.beginPath()
-        for (let x = -40; x <= VW + 40; x += 22) {
-          const y = shoreY(x) + lap(x, off) + off * 7
-          const scallop = Math.sin(x * 0.09 + off) * 1.6
-          if (x === -40) ctx.moveTo(x, y + scallop); else ctx.lineTo(x, y + scallop)
-        }
-        ctx.stroke()
+      // receding swash film: a thin glassy sheet sliding back down the sand
+      ctx.fillStyle = 'rgba(214,232,236,0.18)'
+      ctx.beginPath()
+      for (let x = -40; x <= VW + 40; x += 20) ctx.lineTo(x, shoreY(x) + lap(x) - 1)
+      for (let x = VW + 40; x >= -40; x -= 20) ctx.lineTo(x, shoreY(x) + lap(x, 0.9) + 9 + Math.sin(x * 0.05 + t) * 2)
+      ctx.closePath(); ctx.fill()
+      // leading foam edge: width and brightness vary along the line, with gaps
+      ctx.lineCap = 'round'
+      for (let x = -40; x <= VW + 40; x += 14) {
+        const n1 = Math.sin(x * 0.031 + t * 0.7) + Math.sin(x * 0.083 - t * 0.4) * 0.6
+        if (n1 < -0.9) continue
+        const y0 = shoreY(x) + lap(x), y1 = shoreY(x + 14) + lap(x + 14)
+        ctx.strokeStyle = `rgba(250,252,255,${(0.55 + 0.3 * Math.max(0, n1) / 1.6).toFixed(3)})`
+        ctx.lineWidth = 1.6 + Math.max(0, n1) * 1.6
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x + 14, y1); ctx.stroke()
+      }
+      // foam lace left behind by the last wave: a net of small bubbles
+      for (let i = 0; i < 80; i++) {
+        const fx = (i * 83.1) % (VW + 40) - 20
+        const depth = ((i * 29) % 13) - 2
+        const fy = shoreY(fx) + lap(fx, 1.4) + depth + Math.sin(i) * 2
+        const a = 0.18 + ((i * 7) % 10) / 40
+        ctx.fillStyle = `rgba(250,252,255,${a.toFixed(3)})`
+        ctx.beginPath(); ctx.ellipse(fx, fy, 1.6 + (i % 3) * 1.1, 0.7 + (i % 2) * 0.4, 0, 0, TAU); ctx.fill()
       }
       // foam flecks
       for (let i = 0; i < 16; i++) {
@@ -1596,18 +1572,25 @@ export const shoreScene = {
         df.y = 790 + Math.sin(df.ph * 2 + i * 3) * 34
         if (df.x > VW + 40) df.x = -40
         if (df.x < -40) df.x = VW + 40
-        ctx.save(); ctx.translate(df.x, df.y)
-        ctx.strokeStyle = '#3e8a9c'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'
-        ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(9, 0); ctx.stroke()
-        ctx.fillStyle = '#2e6a7c'; ctx.beginPath(); ctx.arc(10, 0, 2.4, 0, TAU); ctx.fill()
-        const wf = Math.sin(t * 42 + i) * 0.6
-        ctx.strokeStyle = 'rgba(230,244,252,0.6)'; ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.moveTo(2, 0); ctx.lineTo(11, -8 - wf * 3)
-        ctx.moveTo(2, 0); ctx.lineTo(-6, -8 + wf * 3)
-        ctx.moveTo(2, 0); ctx.lineTo(11, 8 + wf * 3)
-        ctx.moveTo(2, 0); ctx.lineTo(-6, 8 - wf * 3)
-        ctx.stroke()
+        // Seen from above: translucent veined wings + a slim segmented body,
+        // facing its direction of travel (it used to read as a stray "X").
+        ctx.save(); ctx.translate(df.x, df.y); if (i) ctx.scale(-1, 1)
+        const flick = 0.55 + 0.45 * Math.abs(Math.sin(t * 38 + i * 2))
+        ctx.fillStyle = `rgba(214,236,246,${(0.28 * flick + 0.12).toFixed(3)})`
+        ctx.strokeStyle = 'rgba(160,200,215,0.35)'; ctx.lineWidth = 0.6
+        for (const [wx, ang, len] of [[4, -1.15, 11], [4, 1.15, 11], [0.5, -1.9, 10], [0.5, 1.9, 10]]) {
+          ctx.save(); ctx.translate(wx, 0); ctx.rotate(ang)
+          ctx.beginPath(); ctx.ellipse(len * 0.5, 0, len * 0.5, 2.3 * flick + 0.6, 0, 0, TAU); ctx.fill(); ctx.stroke()
+          ctx.restore()
+        }
+        const bg = ctx.createLinearGradient(-12, 0, 9, 0)
+        bg.addColorStop(0, '#1f5966'); bg.addColorStop(1, '#3fa0b4')
+        ctx.strokeStyle = bg; ctx.lineCap = 'round'; ctx.lineWidth = 1.8
+        ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(4, 0); ctx.stroke()
+        ctx.fillStyle = '#2f8597'
+        ctx.beginPath(); ctx.ellipse(4.5, 0, 3.4, 2.2, 0, 0, TAU); ctx.fill()
+        ctx.fillStyle = '#1d4c57'
+        ctx.beginPath(); ctx.arc(8.6, -1.1, 1.3, 0, TAU); ctx.arc(8.6, 1.1, 1.3, 0, TAU); ctx.fill()
         ctx.restore()
       }
       // butterfly near the grasses

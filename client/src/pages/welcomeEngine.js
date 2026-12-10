@@ -158,7 +158,9 @@ export function mountScene(canvas, scene, opts = {}) {
     scene.draw(ctx, tAcc, dt, state, env)
 
     // ── post FX (device space): cinematic grade + film grain ──
+    // (scenes that set `clean: true` skip it for a crisp illustrated look)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
+    if (scene.clean) { raf = requestAnimationFrame(frame); return }
     const cw = canvas.width, ch = canvas.height
     // contrast/vignette: brighten centre, sink edges (premium framing)
     if (!grade) {

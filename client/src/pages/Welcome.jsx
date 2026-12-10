@@ -1,8 +1,9 @@
 /**
  * Welcome — cinematic scroll-driven landing experience (v4, "the living lake").
  *
- * Every scene is now rendered by a tiny zero-dependency Canvas2D engine
- * (welcomeEngine.js) instead of static SVG:
+ * Screen 0 is the live globe of every real monitoring site (GlobeHero, data
+ * from /api/wr/landing). The scenes after it are rendered by a tiny
+ * zero-dependency Canvas2D engine (welcomeEngine.js):
  *
  *   1. Golden-hour Great Lakes shoreline — layered lake, transparent
  *      shallows, dock, monitoring buoy, research boat, a living community
@@ -24,12 +25,13 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronDown, Droplets, Map as MapIcon, Users, Sparkles, ArrowRight, Volume2, VolumeX } from 'lucide-react'
 import { mountScene } from './welcomeEngine'
-import { shoreScene, fireLightTrail } from './welcomeShore'
+import { shorelineScene, fireLightTrail } from './welcomeShoreline'
 import { underScene } from './welcomeScenes'
 import { directionsScene, turtleScene, nightScene } from './welcomeScenes2'
 import { toggleSound } from './welcomeSound'
+import GlobeHero from '../components/landing/GlobeHero'
 
-const SECTIONS = ['shore', 'under', 'network', 'turtle', 'night']
+const SECTIONS = ['globe', 'shore', 'under', 'network', 'turtle', 'night']
 
 // Canvas scene host — mounts a welcomeEngine scene onto a canvas element.
 function CanvasScene({ scene, seed = 1, className }) {
@@ -69,7 +71,7 @@ export default function Welcome() {
   // Any manual wheel/touch/keys input hands control back to the user.
   const guidedJourney = useCallback(() => {
     journeyTimers.current.forEach(clearTimeout)
-    journeyTimers.current = [1, 2, 3, 4].map((idx, i) =>
+    journeyTimers.current = [1, 2, 3, 4, 5].map((idx, i) =>
       setTimeout(() => scrollTo(idx), 400 + i * 3400))
   }, [scrollTo])
 
@@ -127,32 +129,35 @@ export default function Welcome() {
         ))}
       </nav>
 
+      {/* ═══ 0 · LIVE GLOBE OF EVERY REAL SITE ═══ */}
+      <section className="wv-section wv-globe" data-scene="globe">
+        <GlobeHero onEnter={goSignIn} onExplore={() => scrollTo(1)} />
+        <button className="wv-scroll-hint wv-globe-hint" onClick={() => scrollTo(1)} aria-label="Scroll to next section">
+          <ChevronDown size={20} />
+        </button>
+      </section>
+
       {/* ═══ 1 · GOLDEN-HOUR SHORELINE ═══ */}
       <section className="wv-section wv-shore" data-scene="shore">
-        <CanvasScene scene={shoreScene} seed={7} className="wv-canvas" />
-        <div className="wv-hero">
-          <div className="wv-kicker2">GREAT LAKES · LIVING SHORELINE</div>
-          <h1 className="wv-title">
-            <span className="wv-t-dark">Where water</span><br />
-            <span className="wv-t-serif">meets community.</span>
-          </h1>
-          <p className="wv-sub">
-            Live water-quality data from 9,400+ monitoring sites across the
-            Great Lakes — explained simply, shared openly, protected together.
+        <CanvasScene scene={shorelineScene} seed={7} className="wv-canvas" />
+        <div className="wv-shore-panel">
+          <div className="wv-kicker">Overwatch // the shoreline</div>
+          <h2>See how every reading is taken.</h2>
+          <p>
+            A Great Lakes shoreline where every person is running a real test
+            volunteers do, from Secchi disks off the dock to kick-nets in the creek.
           </p>
           <div className="wv-cta-row">
             <button className="wv-cta wv-cta-primary" onClick={enterPlatform}>
-              <Droplets size={17} /> Enter the platform
+              <Droplets size={16} /> Enter the platform
             </button>
             <button className="wv-cta wv-cta-ghost" onClick={guidedJourney}>
-              <Sparkles size={15} /> Guided journey
+              <Sparkles size={14} /> Guided journey
             </button>
           </div>
-          <p className="wv-taphint wv-hero-hint">
-            <Sparkles size={13} /> Hover or tap the glowing points in the scene to learn how each reading is taken
-          </p>
+          <p className="wv-taphint"><Sparkles size={13} /> Hover or tap any target</p>
         </div>
-        <button className="wv-scroll-hint" onClick={() => scrollTo(1)} aria-label="Scroll to next section">
+        <button className="wv-scroll-hint" onClick={() => scrollTo(2)} aria-label="Scroll to next section">
           <span>Scroll to discover</span>
           <ChevronDown size={20} />
         </button>
@@ -163,16 +168,16 @@ export default function Welcome() {
         <CanvasScene scene={underScene} seed={11} className="wv-canvas" />
         {/* compact corner panel — everything else lives in the canvas bubbles */}
         <div className="wv-under-panel">
-          <div className="wv-kicker">01 · Beneath the surface</div>
+          <div className="wv-kicker">01 // Deep scan</div>
           <h2>A living lake reads back.</h2>
           <p>
             Every creature here is a bioindicator — its presence, or absence,
-            tells you what the water is really doing. Pilot the research sub and
-            click any animal to hear what it reveals.
+            tells you what the water is really doing. Pilot the research sub,
+            scan the lake and click any animal to hear what it reveals.
           </p>
-          <p className="wv-taphint"><Sparkles size={13} /> Move to pilot · click any creature to learn its story</p>
+          <p className="wv-taphint"><Sparkles size={13} /> Move to pilot · click to scan</p>
         </div>
-        <button className="wv-scroll-hint" onClick={() => scrollTo(2)} aria-label="Scroll to next section">
+        <button className="wv-scroll-hint" onClick={() => scrollTo(3)} aria-label="Scroll to next section">
           <ChevronDown size={20} />
         </button>
       </section>
@@ -190,7 +195,7 @@ export default function Welcome() {
           </p>
           <p className="wv-taphint"><Sparkles size={13} /> Click a direction to hear its teaching</p>
         </div>
-        <button className="wv-scroll-hint" onClick={() => scrollTo(3)} aria-label="Scroll to next section">
+        <button className="wv-scroll-hint" onClick={() => scrollTo(4)} aria-label="Scroll to next section">
           <ChevronDown size={20} />
         </button>
       </section>
@@ -223,7 +228,7 @@ export default function Welcome() {
             </div>
           </div>
         </div>
-        <button className="wv-scroll-hint" onClick={() => scrollTo(4)} aria-label="Scroll to next section">
+        <button className="wv-scroll-hint" onClick={() => scrollTo(5)} aria-label="Scroll to next section">
           <ChevronDown size={20} />
         </button>
       </section>
@@ -293,7 +298,7 @@ export default function Welcome() {
           display: flex; align-items: center; gap: 9px;
           color: #f4ece0; font-weight: 800; font-size: 17px; letter-spacing: 0.02em;
         }
-        .wv-brand em { font-style: normal; color: #ffd98a; }
+        .wv-brand em { font-style: normal; color: #00f0ff; text-shadow: 0 0 12px rgba(0,240,255,0.55); }
         .wv-dots {
           position: fixed; right: 18px; top: 50%; transform: translateY(-50%);
           display: flex; flex-direction: column; gap: 12px; z-index: 60;
@@ -303,7 +308,7 @@ export default function Welcome() {
           border: 1.6px solid rgba(235,245,255,0.55); background: transparent;
           cursor: pointer; padding: 0; transition: all 0.25s ease;
         }
-        .wv-dots button.on { background: #ffd98a; border-color: #ffd98a; transform: scale(1.35); }
+        .wv-dots button.on { background: #00f0ff; border-color: #00f0ff; transform: scale(1.35); box-shadow: 0 0 10px #00f0ff; }
         .wv-dots button:focus-visible { outline: 2px solid #7cc4ea; outline-offset: 3px; }
         .wv-sound {
           position: fixed; left: 18px; bottom: 18px; z-index: 60;
@@ -335,8 +340,9 @@ export default function Welcome() {
           background: rgba(30,25,15,0.35); border: 1px solid rgba(255,235,200,0.4);
           backdrop-filter: blur(6px);
         }
-        .wv-cta-small { padding: 9px 20px; font-size: 13px; color: #2a1c08;
-          background: rgba(255,217,138,0.92); box-shadow: 0 4px 16px rgba(242,178,92,0.4); }
+        .wv-cta-small { padding: 10px 20px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #04020d; border-radius: 0;
+          background: #00f0ff; filter: drop-shadow(0 0 10px rgba(0,240,255,0.55));
+          clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); }
         .wv-cta-big { padding: 17px 34px; font-size: 17px; }
 
         .wv-scroll-hint {
@@ -389,8 +395,38 @@ export default function Welcome() {
           background: rgba(124,196,234,0.12); color: #a8d4f0; border: 1px solid rgba(124,196,234,0.3);
         }
 
+        /* ═══ 0 · GLOBE ════════════════════════════════════════ */
+        .wv-globe { background: #030812; }
+        .wv-globe-hint { color: rgba(165,220,240,.75); bottom: 64px; }
+        @media (max-width: 760px) { .wv-globe-hint { display: none; } }
+
         /* ═══ 1 · SHORELINE ════════════════════════════════════ */
-        .wv-shore { background: #f2c47c; }
+        .wv-shore { justify-content: flex-start; align-items: flex-start; }
+        .wv-shore-panel {
+          position: relative; z-index: 6;
+          margin: 13vh 0 0 5vw; max-width: 430px;
+          padding: 22px 26px 22px 28px;
+          background: linear-gradient(180deg, rgba(10,6,30,0.82), rgba(4,2,16,0.78));
+          border: 1px solid rgba(0,240,255,0.42);
+          clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px));
+          backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+          color: #eaf6ff;
+          opacity: 0; transform: translateY(20px);
+          transition: opacity 0.9s cubic-bezier(0.2,0.8,0.2,1), transform 0.9s cubic-bezier(0.2,0.8,0.2,1);
+        }
+        .wv-shore.wv-in .wv-shore-panel { opacity: 1; transform: none; }
+        .wv-shore-panel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 20px; width: 3px; background: linear-gradient(#ff3ecd, #00f0ff); }
+        .wv-shore-panel .wv-kicker { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #ff3ecd; letter-spacing: 0.2em; text-shadow: 0 0 10px rgba(255,62,205,0.6); }
+        .wv-shore-panel h2 { margin: 6px 0 10px; font-size: clamp(24px, 2.8vw, 34px); font-weight: 800; line-height: 1.12; color: #f3fbff; text-shadow: 0 0 24px rgba(0,240,255,0.25); }
+        .wv-shore-panel p { margin: 0 0 16px; font-size: 14.5px; line-height: 1.65; color: #b4bfe0; }
+        .wv-shore-panel .wv-cta-row { margin-bottom: 14px; gap: 10px; }
+        .wv-shore-panel .wv-cta { border-radius: 0; text-transform: uppercase; letter-spacing: 0.06em;
+          clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% 100%, 11px 100%, 0 calc(100% - 11px)); }
+        .wv-shore-panel .wv-cta-primary { padding: 12px 20px; font-size: 13px; color: #04020d; background: #00f0ff; box-shadow: none; filter: drop-shadow(0 0 10px rgba(0,240,255,0.5)); }
+        .wv-shore-panel .wv-cta-ghost { padding: 12px 18px; font-size: 12px; color: #ffd6f4; background: rgba(255,62,205,0.08); border: none; box-shadow: inset 0 0 0 1px rgba(255,62,205,0.75); }
+        .wv-shore-panel .wv-taphint { border-radius: 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11px !important; letter-spacing: 0.06em; text-transform: uppercase;
+          color: #00f0ff !important; background: rgba(0,240,255,0.07); border-color: rgba(0,240,255,0.45); }
+        .wv-shore { background: linear-gradient(180deg, #a9d3e6 0%, #f7e7cf 33%, #3f8aa8 34%, #ead8b2 66%, #86ad6c 100%); }
         /* cinematic load-in: slow camera push into the world */
         .wv-shore .wv-canvas {
           transform-origin: 50% 62%;
@@ -463,19 +499,26 @@ export default function Welcome() {
         /* scene 2 is the canvas; a small glass panel sits top-left, the rest
            of the frame is open water you pilot the sub through. */
         .wv-under { justify-content: flex-start; align-items: flex-start; }
+        .wv-under { background: #04041a; }
         .wv-under-panel {
           position: relative; z-index: 4; pointer-events: none;
-          margin: 12vh 0 0 5vw; max-width: 400px;
-          padding: 22px 26px; border-radius: 20px;
-          background: rgba(4,14,26,0.62);
-          border: 1px solid rgba(124,196,234,0.22);
+          margin: 12vh 0 0 5vw; max-width: 410px;
+          padding: 22px 26px 22px 28px;
+          background: linear-gradient(180deg, rgba(10,6,30,0.84), rgba(4,2,16,0.8));
+          border: 1px solid rgba(0,240,255,0.42);
+          clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px));
           backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-          box-shadow: 0 16px 50px rgba(2,8,18,0.45);
+          box-shadow: inset 0 0 40px rgba(255,62,205,0.06);
           opacity: 0; transform: translateY(20px);
           animation: wvReveal 0.9s cubic-bezier(0.2,0.7,0.2,1) 0.2s forwards;
         }
-        .wv-under-panel h2 { margin: 8px 0 12px; font-size: clamp(22px, 2.6vw, 30px); font-weight: 800; color: #eef6fd; line-height: 1.14; }
-        .wv-under-panel p { margin: 0 0 12px; font-size: 14.5px; line-height: 1.65; color: #c3d8ec; }
+        .wv-under-panel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 20px; width: 3px; background: linear-gradient(#ff3ecd, #00f0ff); }
+        .wv-under-panel .wv-kicker { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #ff3ecd; letter-spacing: 0.2em; text-shadow: 0 0 10px rgba(255,62,205,0.6); }
+        .wv-under-panel h2 { margin: 8px 0 12px; font-size: clamp(22px, 2.6vw, 30px); font-weight: 800; color: #f3fbff; line-height: 1.14; text-shadow: 0 0 24px rgba(0,240,255,0.25); }
+        .wv-under-panel p { margin: 0 0 12px; font-size: 14.5px; line-height: 1.65; color: #b4bfe0; }
+        .wv-under-panel .wv-taphint { border-radius: 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11px !important; letter-spacing: 0.06em; text-transform: uppercase;
+          color: #00f0ff !important; background: rgba(0,240,255,0.07); border-color: rgba(0,240,255,0.45);
+          clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); }
         .wv-taphint {
           display: inline-flex; align-items: center; gap: 7px;
           margin: 2px 0 0 !important; padding: 8px 15px; border-radius: 999px;
@@ -528,6 +571,8 @@ export default function Welcome() {
           .wv-turtle-art { max-width: 74vw; }
           .wv-hero { margin: 11vh 0 0 6vw; max-width: 88vw; }
           .wv-dir-info { margin: 10vh auto 0; }
+          .wv-shore-panel { margin: 11vh 4vw 0; max-width: none; padding: 18px 20px; }
+          .wv-shore-panel p { font-size: 13.5px; }
         }
 
         /* ── Reduced motion — the engine freezes to one frame ──── */
