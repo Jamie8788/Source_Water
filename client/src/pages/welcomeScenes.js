@@ -8,8 +8,8 @@
  * welcomeShore.js.
  *
  * Art direction (v2): neon "deep-scan" — a bioluminescent abyss, a sleek
- * research sub with a cyan scan cone and sonar pings, holographic target
- * brackets on anything it scans, and a catalogue counter of the species the
+ * research sub with a cyan light cone and sonar pings, a soft glowing halo
+ * on anything it lights up, and a catalogue counter of the species the
  * visitor has actually scanned. All the educational text is unchanged.
  */
 import { VW, VH, vGrad, glow, makeParticles, lerp, clamp } from './welcomeEngine'
@@ -304,14 +304,6 @@ function cutRect(ctx, x, y, w, h, k) {
   ctx.lineTo(x + w, y + h); ctx.lineTo(x + k, y + h); ctx.lineTo(x, y + h - k)
   ctx.closePath()
 }
-// four corner brackets around (x, y)
-function brackets(ctx, x, y, r, len) {
-  ctx.beginPath()
-  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-    ctx.moveTo(x + sx * r, y + sy * (r - len)); ctx.lineTo(x + sx * r, y + sy * r); ctx.lineTo(x + sx * (r - len), y + sy * r)
-  }
-  ctx.stroke()
-}
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
 
 function speciesBubble(ctx, c, x, y, alpha) {
@@ -561,9 +553,14 @@ export const underScene = {
       ] } })
 
     // sensor station
-    ctx.strokeStyle = 'rgba(0,240,255,0.7)'; ctx.lineWidth = 2; ctx.strokeRect(1156, 756, 48, 44)
-    ctx.beginPath(); ctx.moveTo(1156, 756); ctx.lineTo(1180, 738); ctx.lineTo(1204, 756); ctx.stroke()
-    ctx.fillStyle = '#121a36'; ctx.fillRect(1164, 768, 32, 24)
+    // (a solid instrument pod on legs, with its data cable to the surface)
+    ctx.strokeStyle = 'rgba(0,240,255,0.25)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(1180, 738); ctx.quadraticCurveTo(1200, 500, 1170, 40); ctx.stroke()
+    ctx.strokeStyle = '#3a4a6a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(1162, 790); ctx.lineTo(1152, 804); ctx.moveTo(1198, 790); ctx.lineTo(1208, 804); ctx.stroke()
+    const pod = ctx.createLinearGradient(1156, 0, 1204, 0); pod.addColorStop(0, '#1d2a4e'); pod.addColorStop(1, '#0f1630')
+    ctx.fillStyle = pod; ctx.beginPath(); ctx.roundRect(1156, 750, 48, 42, 10); ctx.fill()
+    ctx.strokeStyle = 'rgba(0,240,255,0.55)'; ctx.lineWidth = 1.4; ctx.stroke()
+    ctx.fillStyle = 'rgba(0,240,255,0.12)'; ctx.beginPath(); ctx.roundRect(1164, 762, 32, 10, 4); ctx.fill()
+    ctx.fillStyle = '#9aa5ad'; ctx.fillRect(1178.8, 738, 2.4, 12)
     const blink = (t % 1.8) < 0.24; ctx.fillStyle = blink ? '#7df5df' : '#256156'; ctx.beginPath(); ctx.arc(1180, 746, 3.4, 0, TAU); ctx.fill()
     if (blink) glow(ctx, 1180, 746, 16, 'rgba(125,245,223,0.5)', 'rgba(125,245,223,0)')
     const ping = (t % 3.2) / 3.2; ctx.strokeStyle = `rgba(125,245,223,${(0.3 * (1 - ping)).toFixed(3)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(1180, 760, 12 + ping * 110, 0, TAU); ctx.stroke()
@@ -615,7 +612,7 @@ export const underScene = {
     ctx.beginPath(); ctx.arc(rov.x, rov.y, sr, 0, TAU); ctx.stroke()
     ctx.restore()
 
-    // creatures caught in the beam: re-drawn lit, bracketed and tagged
+    // creatures caught in the light: re-drawn lit, haloed and named
     for (const h of s.hit) {
       if (!h.creature) continue
       const dxr = h.x - rov.x
@@ -626,15 +623,21 @@ export const underScene = {
         if (!s.scanned.has(c.id)) { s.scanned.add(c.id); s.scanFlash = 1; s.scanLast = c.name; s.lock = { id: c.id, t: 0 } }
         for (const q of (pos.list || [pos])) { ctx.save(); ctx.translate(q.x, q.y); ctx.scale((q.face || 1), 1); drawCreature(ctx, c, t); ctx.restore() }
         const br = Math.min(70, h.r * 0.75)
-        ctx.strokeStyle = st.c; ctx.lineWidth = 1.6
-        brackets(ctx, h.x, h.y, br, 9)
-        // first-scan lock-on: brackets collapse in from wide + "LOGGED"
+        // soft bioluminescent halo around the lit creature
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'
+        glow(ctx, h.x, h.y, br * 1.25, `${st.c}33`, `${st.c}00`)
+        ctx.restore()
+        ctx.strokeStyle = `${st.c}99`; ctx.lineWidth = 1.2
+        ctx.beginPath(); ctx.arc(h.x, h.y, br, 0, TAU); ctx.stroke()
+        // first sighting: a ripple spreads out + "NEW SPECIES"
         if (s.lock && s.lock.id === c.id && s.lock.t < 1.4) {
-          const q = Math.min(1, s.lock.t / 0.45)
+          const q = Math.min(1, s.lock.t / 1.2)
           ctx.globalAlpha = 1 - Math.max(0, (s.lock.t - 0.9) / 0.5)
-          ctx.lineWidth = 2; brackets(ctx, h.x, h.y, br + (1 - q) * 90, 14)
-          ctx.font = `700 11px ${MONO}`; ctx.fillStyle = st.c
-          ctx.fillText('NEW SPECIES LOGGED', h.x - 62, h.y + br + 20)
+          ctx.strokeStyle = st.c; ctx.lineWidth = 2
+          for (const k of [0, 0.25]) { const r = br + Math.max(0, q - k) * 80; ctx.globalAlpha *= 0.9; ctx.beginPath(); ctx.arc(h.x, h.y, r, 0, TAU); ctx.stroke() }
+          ctx.globalAlpha = 1 - Math.max(0, (s.lock.t - 0.9) / 0.5)
+          ctx.font = `700 11px ${MONO}`; ctx.fillStyle = st.c; ctx.textAlign = 'center'
+          ctx.fillText('NEW SPECIES', h.x, h.y + br + 20); ctx.textAlign = 'left'
           ctx.globalAlpha = 1
         }
         // cyber name tag
@@ -703,16 +706,19 @@ export const underScene = {
     for (const b of s.bubbles) { b.y -= b.v * dt; b.x += Math.sin(t * 2 + b.wob) * 8 * dt; if (b.y < 24) { b.y = VH + 10; b.x = Math.random() * VW }
       ctx.strokeStyle = 'rgba(140,240,255,0.4)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.stroke() }
 
-    // holographic markers on the threat & sensor story points (clickable)
+    // glowing markers on the threat & sensor story points (clickable)
     for (const h of s.hit) {
       if (!h.story) continue
       const col = STATUS[h.story.status].c, pulse = 0.5 + 0.5 * Math.sin(t * 2.4 + h.x)
-      ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(Math.PI / 4)
-      ctx.strokeStyle = col; ctx.globalAlpha = 0.5 + pulse * 0.4; ctx.lineWidth = 1.4
-      ctx.strokeRect(-7, -7, 14, 14)
-      ctx.globalAlpha = 0.25 * (1 - pulse); ctx.strokeRect(-7 - pulse * 8, -7 - pulse * 8, 14 + pulse * 16, 14 + pulse * 16)
+      // a soft glowing orb with a slow ripple
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'
+      glow(ctx, h.x, h.y, 16, `${col}66`, `${col}00`)
       ctx.restore()
-      ctx.fillStyle = col; ctx.fillRect(h.x - 1.5, h.y - 1.5, 3, 3)
+      ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.2
+      ctx.globalAlpha = 0.5 + pulse * 0.4; ctx.beginPath(); ctx.arc(h.x, h.y, 7, 0, TAU); ctx.stroke()
+      ctx.globalAlpha = 0.35 * (1 - pulse); ctx.beginPath(); ctx.arc(h.x, h.y, 7 + pulse * 12, 0, TAU); ctx.stroke()
+      ctx.restore()
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(h.x, h.y, 2, 0, TAU); ctx.fill()
     }
 
     // HUD: what this dive has actually scanned (counts only real roster items)

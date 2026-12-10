@@ -6,16 +6,18 @@
  * arcs, no made-up readings.
  *
  * Visual layer (all driven by the real data):
- *   - atmosphere rim + day/night shading on a Canvas2D orthographic planet
- *   - a scanning beam that sweeps across and lights up the sites it passes
- *   - signal pings rising from sites sampled in the last 30 days
- *   - "tour": the camera flies between the most recently sampled real sites
- *     and locks a reticle on each (name + when it was sampled)
+ *   - real continents as a glowing dot-matrix (from the project's world map)
+ *   - a light meridian that sweeps across and brightens the sites it passes
+ *   - ripples spreading from sites sampled in the last 30 days
+ *   - "tour": the camera flies to each of the most recently sampled real
+ *     sites, glides in close, and raises a beam of light over it with its
+ *     name and when it was sampled
  *
  * Performance: ~30 fps, fully paused when off-screen or in a hidden tab.
  * prefers-reduced-motion: no drift, sweep, pings or tour; redraws on input.
  */
 import { useEffect, useRef, useState } from 'react'
+import { isLand } from './landMask'
 
 export const BUCKETS = [
   { key: 0, label: 'Sampled in the last 30 days', color: [0, 240, 255] },    // neon cyan
@@ -29,6 +31,22 @@ const HOME_LAT = 47 * D2R    // Great Lakes, nudged north so Canada sits centred
 const HOME_LNG = -84 * D2R
 const FRAME_MS = 33          // ~30 fps
 const TOUR_MS = 6500         // time on each toured site
+const CLOSE_ZOOM = 1.3       // how far the camera glides in on a toured site
+
+// Continents: a dense Fibonacci lattice over the sphere, keeping only points
+// on land. Built once and shared. [cosLat, sinLat, cosLng, sinLng] per point.
+let LAND = null
+function landLattice() {
+  if (LAND) return LAND
+  const N = 60000, out = []
+  for (let i = 0; i < N; i++) {
+    const y = 1 - (i + 0.5) / N * 2, lat = Math.asin(y)
+    let lng = (i * 2.399963229728653) % (Math.PI * 2); if (lng > Math.PI) lng -= Math.PI * 2
+    if (isLand(lat / D2R, lng / D2R)) out.push(Math.cos(lat), y, Math.cos(lng), Math.sin(lng))
+  }
+  LAND = new Float32Array(out)
+  return LAND
+}
 
 function makeSprite(rgb, size = 32) {
   const c = document.createElement('canvas')
@@ -82,23 +100,18 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
     const pingIdx = []
     for (let i = 0; i < n; i++) if (bucket[i] === 0 && (i * 7919) % 23 === 0) pingIdx.push(i)
     const sprites = BUCKETS.map(b => makeSprite(b.color))
-    // dot-matrix shell of the planet (decorative lattice, not data)
-    const DOTS = 1100
-    const dLat = new Float32Array(DOTS * 4)
-    for (let i = 0; i < DOTS; i++) {
-      const y = 1 - (i + 0.5) / DOTS * 2, rr = Math.sqrt(1 - y * y), th = i * 2.399963
-      dLat[i * 4] = rr; dLat[i * 4 + 1] = y; dLat[i * 4 + 2] = Math.cos(th); dLat[i * 4 + 3] = Math.sin(th)
-    }
+    const land = landLattice(), LN = land.length / 4
     const stops = (tour || []).filter(s => Number.isFinite(s?.lat) && Number.isFinite(s?.lng))
 
-    let W = 0, H = 0, dpr = 1, R = 0, cx = 0, cy = 0
+    let W = 0, H = 0, dpr = 1, R = 0, cx = 0, cy = 0, R0 = 0, cx0 = 0, cy0 = 0, zf = 1
     const resize = () => {
       const r = wrap.getBoundingClientRect()
       dpr = Math.min(window.devicePixelRatio || 1, 2)
       W = Math.max(1, r.width); H = Math.max(1, r.height)
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr)
       canvas.style.width = `${W}px`; canvas.style.height = `${H}px`
-      R = Math.min(W, H) * (zoomed ? 0.62 : 0.44); cx = W / 2; cy = H * (zoomed ? 0.7 : 0.5)
+      R0 = Math.min(W, H) * (zoomed ? 0.62 : 0.44); cx0 = W / 2; cy0 = H * (zoomed ? 0.7 : 0.5)
+      R = R0; cx = cx0; cy = cy0
       dirty = true
     }
 
@@ -118,19 +131,32 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
       onTourRef.current?.(tourI)
     }
 
+    let lastDraw = 0
     const draw = (now) => {
       const t = (now - start) / 1000
+      // time-based easing so slow and fast devices move the same
+      const dt = Math.min(0.1, lastDraw ? (now - lastDraw) / 1000 : 0.033); lastDraw = now
+      const ease = (rate) => 1 - Math.exp(-dt * rate)
       // tour clock: advance when idle; pause while the user is exploring
       const idle = now - lastInteract > 5000
       if (stops.length && !reduced && idle && (tourI < 0 || now - tourAt > TOUR_MS)) nextStop(now)
       if (tourI >= 0 && idle) {
         const st = stops[tourI]
         const ty = -st.lng * D2R, tp = st.lat * D2R
-        const k = 0.045
+        const k = ease(1.5)
         baseYaw += angDiff(baseYaw, ty) * k
         basePitch += (tp - basePitch) * k
-        if (!lockAt && Math.abs(angDiff(baseYaw, ty)) < 0.01 && Math.abs(tp - basePitch) < 0.01) lockAt = now
+        if (!lockAt && Math.abs(angDiff(baseYaw, ty)) < 0.02 && Math.abs(tp - basePitch) < 0.02) lockAt = now
       }
+      // camera distance: glide in close once the tour settles on a site,
+      // pull back while travelling or while the visitor is dragging
+      const st0 = tourI >= 0 ? stops[tourI] : null
+      const settled = st0 && idle && Math.abs(angDiff(baseYaw, -st0.lng * D2R)) < 0.04 && Math.abs(st0.lat * D2R - basePitch) < 0.04
+      const zTarget = reduced ? 1 : settled ? CLOSE_ZOOM : (st0 && idle ? 1.12 : 1)
+      zf += (zTarget - zf) * ease(1.1)
+      // zoom about the focus point so the toured site stays put on screen
+      const fx = cx0, fy = cy0 - (zoomed ? Math.sin(0.3) * R0 : 0)
+      R = R0 * zf; cx = fx + (cx0 - fx) * zf; cy = fy + (cy0 - fy) * zf
       const drift = reduced || tourI >= 0 ? 0 : Math.sin(t * 0.05) * 0.55
       if (!dragging) {
         userYaw += velYaw; userPitch += velPitch
@@ -171,7 +197,8 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
         ctx.strokeStyle = col; ctx.stroke()
       }
       ctx.lineWidth = 1
-      orbit(0.32, 1.22, `rgba(${MG},0.16)`, false); orbit(0.2, 1.36, `rgba(${CY},0.12)`, false)
+      const ringA = Math.max(0, Math.min(1, (1.45 - zf) / 0.35))
+      if (ringA > 0) { orbit(0.32, 1.22, `rgba(${MG},${0.16 * ringA})`, false); orbit(0.2, 1.36, `rgba(${CY},${0.12 * ringA})`, false) }
 
       // Planet body: near-black core, cyan light from upper left
       const body = ctx.createRadialGradient(cx - R * 0.42, cy - R * 0.48, R * 0.05, cx, cy, R)
@@ -184,26 +211,36 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
       ctx.save()
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip()
 
-      // Dot-matrix lattice, brighter toward the viewer
-      const bands = [[], [], []]
-      for (let i = 0; i < DOTS; i++) {
+      // Continents: glowing dot-matrix, brighter toward the viewer and lit
+      // from the upper left; off-screen points are skipped cheaply
+      const bands = [[], [], [], []]
+      const lx = -0.5, ly = 0.55, lz = 0.67 // light direction (screen space)
+      for (let i = 0; i < LN; i++) {
         const o = i * 4
-        const [x, y, z] = project(dLat[o], dLat[o + 1], dLat[o + 2], dLat[o + 3])
-        if (z <= 0.2) continue
-        bands[z > 0.66 ? 2 : z > 0.4 ? 1 : 0].push(x, y)
+        const x = land[o] * land[o + 3], y = land[o + 1], z = land[o] * land[o + 2]
+        const x1 = x * ca + z * sa, z1 = -x * sa + z * ca
+        const z2 = y * sb + z1 * cb
+        if (z2 <= 0.04) continue
+        const y2 = y * cb - z1 * sb
+        const sx = cx + x1 * R, sy = cy - y2 * R
+        if (sx < -4 || sx > W + 4 || sy < -4 || sy > H + 4) continue
+        const lit = x1 * lx + y2 * ly + z2 * lz
+        bands[lit > 0.75 ? 3 : lit > 0.45 ? 2 : lit > 0.15 ? 1 : 0].push(sx, sy)
       }
-      const ds = Math.max(1, R / 300)
-      for (let b = 0; b < 3; b++) {
-        ctx.fillStyle = `rgba(110,190,255,${[0.10, 0.17, 0.26][b]})`
+      const ds = Math.max(1, R / 420)
+      const landCol = [[90, 110, 210, 0.30], [70, 170, 240, 0.42], [60, 215, 255, 0.58], [150, 245, 255, 0.78]]
+      for (let b = 0; b < 4; b++) {
+        const [r, g, bl, a] = landCol[b]
+        ctx.fillStyle = `rgba(${r},${g},${bl},${a})`
         ctx.beginPath()
         const arr = bands[b]
-        for (let k = 0; k < arr.length; k += 2) ctx.rect(arr[k] - ds * 0.6, arr[k + 1] - ds * 0.6, ds * 1.2, ds * 1.2)
+        for (let k = 0; k < arr.length; k += 2) ctx.rect(arr[k] - ds * 0.55, arr[k + 1] - ds * 0.55, ds * 1.1, ds * 1.1)
         ctx.fill()
       }
 
       // Graticule (every 15°), front hemisphere only — magenta wireframe
       ctx.lineWidth = 0.6
-      ctx.strokeStyle = `rgba(${MG},0.10)`
+      ctx.strokeStyle = `rgba(${MG},0.07)`
       ctx.beginPath()
       for (let lat = -75; lat <= 75; lat += 15) {
         let on = false
@@ -234,7 +271,7 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
         ctx.fillStyle = `rgba(${CY},0.35)`; ctx.fillRect(cx - R, bandY, R * 2, 1)
       }
 
-      // Scanning beam: a meridian that sweeps the visible face
+      // Light meridian that sweeps the visible face
       const sweepLng = reduced ? null : (-yaw + Math.sin(t * 0.32) * 1.25)
       if (sweepLng != null) {
         const cL = Math.cos(sweepLng), sL = Math.sin(sweepLng)
@@ -269,7 +306,7 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
           let a = Math.min(1, z2 * 4) * (pass === 0 ? 0.6 : pass === 1 ? 0.55 : 0.35)
           let s = base
           if (pass === 0 && !reduced) { const p = 0.7 + 0.3 * Math.sin(t * 1.6 + phase[i]); s *= p; a *= p }
-          // lit up as the scanning beam passes over
+          // brightened as the light meridian passes over
           if (sweepLng != null) {
             const d = Math.abs(angDiff(lngR[i], sweepLng))
             if (d < 0.06) { const k = 1 - d / 0.06; a = Math.min(1, a + k * 0.6); s *= 1 + k * 0.9 }
@@ -301,9 +338,9 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
 
       // Front halves of the orbital rings
       ctx.lineWidth = 1.2
-      orbit(0.32, 1.22, `rgba(${MG},0.45)`, true); orbit(0.2, 1.36, `rgba(${CY},0.32)`, true)
+      if (ringA > 0) { orbit(0.32, 1.22, `rgba(${MG},${0.45 * ringA})`, true); orbit(0.2, 1.36, `rgba(${CY},${0.32 * ringA})`, true) }
       // satellites riding the rings
-      if (!reduced) {
+      if (!reduced && ringA > 0) {
         for (const [tilt, a, rad, col] of [[0.32, t * 0.22, 1.22, MG], [0.2, -t * 0.15 + 2, 1.36, CY]]) {
           const [sx, sy, oz] = ringPt(tilt, a, rad)
           if (oz < 0 && Math.hypot(sx - cx, sy - cy) < R) continue
@@ -323,46 +360,41 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
       ctx.globalAlpha = 1; ctx.lineWidth = 1.6
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke()
 
-      // Targeting ring: rotating ticks + bracket arcs around the planet
-      {
-        const r1 = R * 1.09, rot = reduced ? 0 : t * 0.04
-        ctx.strokeStyle = `rgba(${CY},0.28)`; ctx.lineWidth = 1
-        ctx.beginPath()
-        for (let k = 0; k < 120; k++) {
-          const a = rot + k / 120 * Math.PI * 2, L = k % 10 === 0 ? 10 : 4
-          ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1)
-          ctx.lineTo(cx + Math.cos(a) * (r1 + L), cy + Math.sin(a) * (r1 + L))
-        }
-        ctx.stroke()
-        ctx.strokeStyle = `rgba(${MG},0.55)`; ctx.lineWidth = 2
-        for (let k = 0; k < 3; k++) {
-          const a0 = -rot * 1.6 + k * Math.PI * 2 / 3
-          ctx.beginPath(); ctx.arc(cx, cy, R * 1.04, a0, a0 + 0.42); ctx.stroke()
-        }
-      }
-
-      // Tour reticle on the current real site
+      // Tour beacon on the current real site: ripples on the surface and a
+      // column of light rising from it
       if (tourI >= 0 && stops[tourI]) {
         const st = stops[tourI]
         const la = st.lat * D2R, lo = st.lng * D2R
         const [sx, sy, z] = project(Math.cos(la), Math.sin(la), Math.cos(lo), Math.sin(lo))
         if (z > 0.1) {
-          const since = lockAt ? Math.min(1, (now - lockAt) / 450) : 0
+          const since = lockAt ? Math.min(1, (now - lockAt) / 700) : 0
           const fade = Math.min(1, (TOUR_MS - (now - tourAt)) / 500)
           const A = Math.max(0, Math.min(since, fade))
           if (A > 0) {
-            const r = 16 + (1 - since) * 22
-            ctx.save(); ctx.globalAlpha = A
-            ctx.strokeStyle = `rgba(${CY},0.95)`; ctx.lineWidth = 1.4
-            ctx.translate(sx, sy); ctx.rotate(t * 0.8)
-            for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(0, 0, r, k * Math.PI / 2 + 0.2, k * Math.PI / 2 + 1.1); ctx.stroke() }
-            ctx.rotate(-t * 0.8)
-            ctx.fillStyle = '#eaffff'; ctx.beginPath(); ctx.arc(0, 0, 2.6, 0, Math.PI * 2); ctx.fill()
-            ctx.strokeStyle = `rgba(${MG},0.8)`; ctx.beginPath(); ctx.moveTo(-r - 10, 0); ctx.lineTo(-r - 3, 0); ctx.moveTo(r + 3, 0); ctx.lineTo(r + 10, 0); ctx.moveTo(0, -r - 10); ctx.lineTo(0, -r - 3); ctx.moveTo(0, r + 3); ctx.lineTo(0, r + 10); ctx.stroke()
+            ctx.save(); ctx.globalAlpha = A; ctx.translate(sx, sy)
+            const flat = Math.max(0.3, z * 0.55)
+            ctx.lineWidth = 1.4
+            for (let k = 0; k < 3; k++) {
+              const q = ((t * 0.45) + k / 3) % 1
+              ctx.strokeStyle = `rgba(${CY},${(0.75 * (1 - q)).toFixed(3)})`
+              ctx.beginPath(); ctx.ellipse(0, 0, 6 + q * 46, (6 + q * 46) * flat, 0, 0, Math.PI * 2); ctx.stroke()
+            }
+            const BH = 78 * since
+            ctx.globalCompositeOperation = 'lighter'
+            const beam = ctx.createLinearGradient(0, 0, 0, -BH)
+            beam.addColorStop(0, `rgba(${CY},0.55)`); beam.addColorStop(1, `rgba(${CY},0)`)
+            ctx.fillStyle = beam; ctx.fillRect(-7, -BH, 14, BH)
+            const core = ctx.createLinearGradient(0, 0, 0, -BH)
+            core.addColorStop(0, 'rgba(235,255,255,0.95)'); core.addColorStop(1, 'rgba(235,255,255,0)')
+            ctx.fillStyle = core; ctx.fillRect(-1.2, -BH, 2.4, BH)
+            const orb = ctx.createRadialGradient(0, 0, 0, 0, 0, 14)
+            orb.addColorStop(0, 'rgba(255,255,255,1)'); orb.addColorStop(0.3, `rgba(${CY},0.8)`); orb.addColorStop(1, `rgba(${CY},0)`)
+            ctx.fillStyle = orb; ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill()
+            ctx.globalCompositeOperation = 'source-over'
             // leader line + label
-            const lx = 34, ly = -34
+            const lx = 26, ly = -BH - 6
             ctx.strokeStyle = `rgba(${MG},0.7)`; ctx.lineWidth = 1
-            ctx.beginPath(); ctx.moveTo(r * 0.7, -r * 0.7); ctx.lineTo(lx, ly); ctx.lineTo(lx + 14, ly); ctx.stroke()
+            ctx.beginPath(); ctx.moveTo(0, -BH); ctx.lineTo(lx, ly); ctx.lineTo(lx + 14, ly); ctx.stroke()
             ctx.font = '600 12.5px "DM Sans", system-ui, sans-serif'
             const name = String(st.name || '').slice(0, 34)
             const sub = st.sub || ''
@@ -390,9 +422,11 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
       // Hover ring + tooltip
       if (best >= 0) {
         const [sx, sy] = project(cl[best], sl[best], cg[best], sg[best])
+        const hg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 16)
+        hg.addColorStop(0, `rgba(${MG},0.45)`); hg.addColorStop(1, `rgba(${MG},0)`)
+        ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(sx, sy, 16, 0, Math.PI * 2); ctx.fill()
         ctx.strokeStyle = `rgba(${MG},0.95)`; ctx.lineWidth = 1.5
-        ctx.strokeRect(sx - 8, sy - 8, 16, 16)
-        ctx.beginPath(); ctx.moveTo(sx - 14, sy); ctx.lineTo(sx - 9, sy); ctx.moveTo(sx + 9, sy); ctx.lineTo(sx + 14, sy); ctx.stroke()
+        ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.stroke()
         if (tipRef.current) { tipRef.current.style.left = `${sx}px`; tipRef.current.style.top = `${sy}px` }
         if (best !== hoverIdx) {
           const p = points[best]

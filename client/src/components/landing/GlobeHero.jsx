@@ -11,7 +11,7 @@
  * sampled real sites.
  */
 import { useEffect, useMemo, useState, useCallback } from 'react'
-import { ArrowRight, ChevronDown, Radar } from 'lucide-react'
+import { ArrowRight, ChevronDown, MapPin } from 'lucide-react'
 import api from '../../utils/api'
 import SiteGlobe, { BUCKETS } from './SiteGlobe'
 
@@ -113,7 +113,6 @@ export default function GlobeHero({ onEnter, onExplore }) {
 
       {/* HUD frame */}
       <div className="gh-hud" aria-hidden="true">
-        <span className="c tl" /><span className="c tr" /><span className="c bl" /><span className="c br" />
         <span className="ruler rl" /><span className="ruler rr" />
         <span className="lab side">SRC // WATER · OPEN DATA NETWORK</span>
         {data && <span className="lab tr-lab"><i className="gh-live" /> Live site network · {fmt(data.sites)} sites</span>}
@@ -149,7 +148,7 @@ export default function GlobeHero({ onEnter, onExplore }) {
         {cur && (
           <aside className="gh-track" aria-live="polite">
             <div className="gh-track-head">
-              <span><Radar size={13} /> Site focus</span>
+              <span><MapPin size={13} /> Now visiting</span>
               <em>{String(active + 1).padStart(2, '0')} / {String(tour.length).padStart(2, '0')}</em>
             </div>
             <div className="gh-track-name" key={`n${active}`}>{cur.name}</div>
@@ -226,9 +225,6 @@ export default function GlobeHero({ onEnter, onExplore }) {
 
         /* HUD frame */
         .gh-hud { position: absolute; inset: 78px 22px 22px; pointer-events: none; z-index: 2; font-family: var(--mono); font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: rgba(0,240,255,.75); }
-        .gh-hud .c { position: absolute; width: 22px; height: 22px; border-color: var(--cy); border-style: solid; filter: drop-shadow(0 0 4px rgba(0,240,255,.8)); }
-        .gh-hud .tl { top: 0; left: 0; border-width: 2px 0 0 2px; } .gh-hud .tr { top: 0; right: 0; border-width: 2px 2px 0 0; border-color: var(--mg); filter: drop-shadow(0 0 4px rgba(255,62,205,.8)); }
-        .gh-hud .bl { bottom: 0; left: 0; border-width: 0 0 2px 2px; border-color: var(--mg); filter: drop-shadow(0 0 4px rgba(255,62,205,.8)); } .gh-hud .br { bottom: 0; right: 0; border-width: 0 2px 2px 0; }
         .gh-hud .ruler { position: absolute; top: 18%; bottom: 18%; width: 8px; opacity: .45;
           background: repeating-linear-gradient(180deg, var(--cy) 0 1px, transparent 1px 12px); }
         .gh-hud .rl { left: 0; } .gh-hud .rr { right: 0; background: repeating-linear-gradient(180deg, var(--mg) 0 1px, transparent 1px 12px); }
@@ -290,7 +286,7 @@ export default function GlobeHero({ onEnter, onExplore }) {
         .gh-skel-sm { height: 12px; width: 120px; margin-top: 8px; }
         @keyframes ghShim { to { background-position: -200% 0; } }
 
-        /* site-focus panel */
+        /* now-visiting panel */
         .gh-track { align-self: flex-start; margin-top: 4vh; width: 310px; padding: 16px 18px 14px; position: relative;
           background: linear-gradient(180deg, rgba(10,6,30,.82), rgba(4,2,14,.78)); border: 1px solid rgba(0,240,255,.4);
           backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 0 40px rgba(0,240,255,.12), inset 0 0 30px rgba(255,62,205,.05);
