@@ -51,11 +51,11 @@ const WILD = new Set([14, 19, 20, 21, 24]), COMM = new Set([13, 18, 22])
 const TP = [
   { n: 1, title: 'WATER CLARITY · SECCHI DISK', lines: ['What: how far light reaches into the water.', 'How: lower the black-&-white disk on a marked line', 'until it disappears — read the depth off the line.', 'Why: falling clarity signals an algae bloom or storm', 'runoff. No training needed but a steady hand.'] },
   { n: 2, title: 'DISSOLVED OXYGEN', lines: ['What: the oxygen fish and insects breathe.', 'How: snap a sealed glass ampoule under water and', 'match its colour against the reference chart.', 'Why: low oxygen warns of pollution, warm water or', 'rotting algae. (Adults handle the glass.)'] },
-  { n: 3, title: 'CONDUCTIVITY', lines: ['What: dissolved salts/minerals in the water.', 'How: dip the calibrated probe, read the meter.', 'Why: a spike flags road-salt or chloride runoff —', 'one of the biggest threats to urban creeks.'] },
+  { n: 3, title: 'CONDUCTIVITY', lines: ['What: dissolved salts/minerals in the water.', 'How: dip the calibrated sensor, read the meter.', 'Why: a spike flags road-salt or chloride runoff —', 'one of the biggest threats to urban creeks.'] },
   { n: 4, title: 'TURBIDITY TUBE', lines: ['What: how muddy/cloudy the water is.', 'How: fill the clear tube and sight straight down', 'until the pattern at the bottom fades from view.', 'Why: sediment smothers fish eggs and weed beds.'] },
   { n: 5, title: 'BENTHIC KICK-NET', lines: ['What: the streambed insect community.', 'How: disturb the bottom and catch what drifts', 'into the net; sort and count the critters.', 'Why: mayflies & stoneflies = clean water; only', 'worms & leeches = trouble. A living test kit.'] },
   { n: 6, title: 'MONITORING BUOY', lines: ['A moored sensor station logging 24/7.', 'It records temperature, pH and dissolved oxygen', 'around the clock, so the lake can be followed', 'between volunteer site visits.'] },
-  { n: 7, title: 'RESEARCH SONDE', lines: ['A multi-probe instrument on a cable.', 'The crew lowers it from surface to bottom,', 'profiling temperature, oxygen and clarity at', 'every depth — the lake in cross-section.'] },
+  { n: 7, title: 'RESEARCH SONDE', lines: ['A multi-sensor instrument on a cable.', 'The crew lowers it from surface to bottom,', 'profiling temperature, oxygen and clarity at', 'every depth — the lake in cross-section.'] },
   { n: 8, title: 'SHORE DATA STATION', lines: ['Where the day\'s readings get logged.', 'Every value uploads to the open SOURCE Water', 'network — public site, public numbers, so a', 'community can hold decisions to account.'] },
   { n: 9, title: 'DOCK GRAB SAMPLE', lines: ['Sampling open water without a boat.', 'A weighted bucket is cast from the dock past', 'wading depth, then hauled up to fill bottles.', 'Rinse three times before you keep the sample.'] },
   { n: 10, title: 'AERIAL DRONE SURVEY', lines: ['The big-picture view of the shoreline.', 'A mapping drone flies transects to spot algae', 'blooms, erosion and outfalls from above —', 'aerial imagery ground-truthed by the field crew.'] },
@@ -63,17 +63,17 @@ const TP = [
   { n: 12, title: 'eDNA / BACTERIA SAMPLE', lines: ['Detecting life you can\'t see.', 'Water is sealed in a sterile bag and lab-tested', 'for E. coli (is it safe to swim?) or the DNA', 'traces of fish and invasive species.'] },
   { n: 13, title: 'VOLUNTEER TRAINING', lines: ['This is how everyone here started.', 'An experienced ranger walks newcomers through', 'each test hands-on. No science degree required —', 'a half-day of training and you\'re monitoring.'] },
   { n: 14, title: 'COMMON LOON', lines: ['Gavia immer — a clean-water indicator.', 'Loons need clear water to hunt fish by sight and', 'quiet, undeveloped shores to nest. Where they', 'thrive, the lake is doing well.'] },
-  { n: 15, title: 'ANGLER CATCH LOG', lines: ['Citizen science with a rod.', 'Anglers record species, size and location.', 'Catch logs track fish populations and flag', 'contaminant advisories across the lakes.'] },
+  { n: 15, title: 'ANGLER CATCH LOG', lines: ['Citizen science while out fishing.', 'Anglers record species, size and location.', 'Catch logs track fish populations and flag', 'contaminant advisories across the lakes.'] },
   { n: 16, title: 'WILDLIFE PHOTO LOG', lines: ['A camera is a monitoring tool too.', 'Dated, geotagged photos of shoreline, ice,', 'blooms and wildlife build a visual record', 'that catches slow changes numbers miss.'] },
   { n: 17, title: 'SHORELINE BIRD COUNT', lines: ['Birds read the whole food web.', 'A simple count of loons, gulls, herons and', 'ducks over time reveals whether the fish and', 'insects they eat are still there.'] },
   { n: 18, title: 'COMMUNITY KNOWLEDGE', lines: ['The longest dataset on this lake.', 'Elders hold decades of first-hand memory —', 'when the ice came, where the fish spawned.', 'Two-eyed seeing pairs it with the instruments.'] },
   { n: 19, title: 'AQUATIC PLANTS', lines: ['Weed beds are a living gauge.', 'Healthy native plants shelter fish fry and', 'oxygenate the water; a sudden algae takeover', 'or bare bottom both signal a problem.'] },
   { n: 20, title: 'CANADA GEESE', lines: ['Branta canadensis — abundant, and telling.', 'Big resident flocks can spike bacteria and', 'nutrients at popular beaches, so counts feed', 'straight into water-safety decisions.'] },
   { n: 21, title: 'PAINTED TURTLE', lines: ['Chrysemys picta, basking on a log.', 'Turtles need clean water, basking logs and', 'insect prey. They\'re slow to recover, so their', 'presence signals a shoreline left intact.'] },
-  { n: 22, title: 'SHORELINE CLEANUP', lines: ['Litter is picked up and logged by type.', 'Tallies of plastics, cigarette butts and foam', 'feed national shoreline-litter datasets and', 'show where the trash is coming from.'] },
+  { n: 22, title: 'SHORELINE CLEANUP', lines: ['Litter is picked up and logged by type.', 'Tallies of plastics, cigarette filters and foam', 'feed national shoreline-litter datasets and', 'show where the trash is coming from.'] },
   { n: 23, title: 'SAMPLES ON ICE', lines: ['A sample is only as good as its handling.', 'Bottles are labelled with site, date and time,', 'kept cold in a cooler and rushed to the lab —', 'bacteria tests have strict holding times.'] },
   { n: 24, title: 'GREAT BLUE HERON', lines: ['Ardea herodias — a patient fish hunter.', 'Herons wade the shallows for small fish and', 'frogs; their nesting colonies are counted year', 'to year as a sign of healthy wetlands.'] },
-  { n: 25, title: 'pH STRIP TEST', lines: ['What: how acidic or basic the water is.', 'How: dip a test strip for a few seconds and', 'match its colours to the chart on the vial.', 'Why: most aquatic life needs a pH of roughly', '6.5–8.5; acid rain or runoff can push it out.'] },
+  { n: 25, title: 'pH TEST', lines: ['What: how acidic or basic the water is.', 'How: dip a pH indicator paper for a few seconds', 'and compare its colour to the chart on the vial.', 'Why: most aquatic life needs a pH of roughly', '6.5–8.5; acid rain or runoff can push it out.'] },
   { n: 26, title: 'WATER TEMPERATURE', lines: ['The single most-recorded reading.', 'A thermometer is held just under the surface,', 'out of direct sun, until the number settles.', 'Temperature sets how much oxygen water can hold', '— and which fish can live there.'] },
 ].map(tp => ({ ...tp, kind: WILD.has(tp.n) ? KIND.w : COMM.has(tp.n) ? KIND.c : KIND.m }))
 
@@ -278,6 +278,19 @@ const items = {
     ctx.strokeStyle = '#c3a372'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(hx + 18, hy - 26); ctx.lineTo(ex, ey); ctx.stroke()
     ctx.fillStyle = 'rgba(236,232,220,0.7)'; ctx.beginPath(); ctx.moveTo(ex, ey - 12); ctx.quadraticCurveTo(ex - 16, ey + 2, ex - 4, ey + 16); ctx.lineTo(ex + 2, ey + 12); ctx.closePath(); ctx.fill()
     ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(ex, ey - 13); ctx.lineTo(ex + 1, ey + 13); ctx.stroke()
+  },
+  // kick-net from the bank: long pole reaching out into the creek, D-frame
+  // and mesh bag in the water, small ripples where it meets the current
+  bankNet: (ctx, { AF, t }) => {
+    const sweep = Math.sin(t * 1.1) * 3
+    const [hx, hy] = AF[2], ex = hx + 40 + sweep, ey = hy + 34
+    ctx.strokeStyle = '#c3a372'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'
+    ctx.beginPath(); ctx.moveTo(hx - 8, hy - 8); ctx.lineTo(ex, ey - 6); ctx.stroke()
+    ctx.fillStyle = 'rgba(236,232,220,0.75)'; ctx.beginPath(); ctx.moveTo(ex - 1, ey - 12); ctx.quadraticCurveTo(ex + 18, ey - 4, ex + 12, ey + 8); ctx.lineTo(ex + 1, ey + 4); ctx.closePath(); ctx.fill()
+    ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(ex - 1, ey - 13); ctx.lineTo(ex + 1, ey + 5); ctx.stroke()
+    const k = (t * 0.8) % 1
+    ctx.strokeStyle = `rgba(235,250,255,${0.55 * (1 - k)})`; ctx.lineWidth = 1.2
+    ctx.beginPath(); ctx.ellipse(ex + 2, ey + 4, 6 + k * 10, 2 + k * 3, 0, 0, TAU); ctx.stroke()
   },
   strip: (ctx, { AF, AB }) => {
     const [hx, hy] = AF[2]
@@ -605,8 +618,8 @@ export const shorelineScene = {
       P({ id: 9, x: d2[0], y: d2[1], face: -1, top: '#c84b3c', pants: '#3b5577', hat: 'toque', hatCol: '#2f6c8a', skin: 3, arms: cast, item: items.bucket }),
       // 26 water temperature — thermometer on a cord off the dock's edge
       P({ id: 26, x: d3[0], y: d3[1], face: 1, pose: 'kneel', top: '#e0a63a', pants: '#2d3f55', skin: 4, hair: 4, hairStyle: 'bun', arms: lower, item: items.thermo }),
-      // 25 pH — bending at the water's edge with a test strip and vial
-      P({ id: 25, x: 652, y: 600, face: -1, pose: 'bend', top: '#c84b3c', pants: '#30424e', skin: 1, hair: 0, hairStyle: 'curly', arms: () => ({ b: [0.9, 1.1], f: [0.35, 0.1] }), item: items.strip }),
+      // 25 pH — kneeling at the water's edge with indicator paper and vial
+      P({ id: 25, x: 652, y: 600, face: -1, pose: 'kneel', top: '#c84b3c', pants: '#30424e', skin: 1, hair: 0, hairStyle: 'curly', arms: () => ({ b: [0.9, 1.1], f: [0.35, 0.1] }), item: items.strip }),
       // 12 eDNA — kneeling at the waterline with a sterile bag
       P({ id: 12, x: 214, y: 612, face: 1, pose: 'kneel', top: '#5b4a9a', pants: '#2f3842', skin: 2, hair: 5, hairStyle: 'pony', arms: lower, item: items.bag }),
       // 3 conductivity — wading with probe + meter
@@ -622,8 +635,8 @@ export const shorelineScene = {
       // 11 transect — tape between two people
       P({ id: 11, x: 1190, y: 618, face: 1, top: '#f07a2a', pants: '#3a3a3a', vest: '#c6f03a', skin: 0, hair: 1, arms: () => ({ b: [0.15, 0.4], f: [0.6, 0.5] }), item: items.clip }),
       P({ id: 111, x: 1286, y: 790, face: -1, top: '#2a9ab0', pants: '#4a3a2c', skin: 4, hair: 4, hairStyle: 'long', arms: () => ({ b: [0.2, 0.3], f: [0.7, 0.4] }), item: items.reel }),
-      // 5 kick-net — in the creek with waders
-      P({ id: 5, x: 1434, y: 712, face: 1, pose: 'bend', top: '#7a2e2e', pants: '#4f5d3a', bib: true, hat: 'cap', hatCol: '#3a4a2a', skin: 1, hair: 4, arms: sw, item: items.net, wade: 26 }),
+      // 5 kick-net — standing on the creek bank, reaching the net into the current
+      P({ id: 5, x: 1402, y: 726, face: 1, pose: 'stand', top: '#7a2e2e', pants: '#4f5d3a', bib: true, hat: 'cap', hatCol: '#3a4a2a', skin: 1, hair: 4, arms: sw, item: items.bankNet }),
       // 16 photo log — camera at the creek mouth
       P({ id: 16, x: 1372, y: 664, face: -1, top: '#5b4a9a', pants: '#30424e', skin: 4, hair: 1, hairStyle: 'bun', arms: () => ({ b: [1.2, 1.7], f: [1.3, 1.6] }), item: (ctx, { head }) => { ctx.fillStyle = '#16191c'; ctx.beginPath(); ctx.roundRect(head[0] + 4, head[1] - 6, 11, 9, 2); ctx.fill(); ctx.fillStyle = '#3a4a5a'; ctx.beginPath(); ctx.arc(head[0] + 15, head[1] - 1.5, 3.4, 0, TAU); ctx.fill() } }),
       // 13 training — instructor + two new volunteers at the tent
@@ -832,7 +845,7 @@ export const shorelineScene = {
       const face = Math.sign(w.b[0] - w.a[0]) * dir || 1
       const wp = m * w.v * 0.12
       const bend = !go && w.bendAtStop
-      const fig = { ...w, x, y, s: sc(y), face, walk: go ? wp : null, pose: bend ? 'bend' : 'stand',
+      const fig = { ...w, x, y, s: sc(y), face, walk: go ? wp : null, pose: bend ? 'kneel' : 'stand',
         arms: () => go ? { b: [Math.sin(wp) * 0.38, 0.3], f: [w.item === items.cooler ? 0.08 : 0.5, 0.1] } : bend ? { b: [0.4, 0.3], f: [0.9, 0.1] } : { b: [0.1, 0.3], f: [0.15, 0.1] } }
       pos[w.id] = { x, y: y - 55 * fig.s, r: 40 * fig.s }
       return fig
