@@ -7,8 +7,7 @@
  * the creek, turbidity, dissolved oxygen, conductivity, eDNA, a research
  * sonde, a mapping drone, a training station for new volunteers and more.
  *
- * A light field-guide layer marks each activity: corner marks, a slow scan
- * sweep, a detail card on hover / tap, an auto tour when idle and an
+ * A light field-guide layer marks each activity: a glowing numbered pin, a detail card on hover / tap, an auto tour when idle and an
  * "explored" counter (same field-protocol text as the earlier scene).
  *
  * Static layers are baked once; each frame draws one image plus the people,
@@ -72,6 +71,8 @@ const TP = [
   { n: 22, title: 'SHORELINE CLEANUP', lines: ['Litter is picked up and logged by type.', 'Tallies of plastics, cigarette butts and foam', 'feed national shoreline-litter datasets and', 'show where the trash is coming from.'] },
   { n: 23, title: 'SAMPLES ON ICE', lines: ['A sample is only as good as its handling.', 'Bottles are labelled with site, date and time,', 'kept cold in a cooler and rushed to the lab —', 'bacteria tests have strict holding times.'] },
   { n: 24, title: 'GREAT BLUE HERON', lines: ['Ardea herodias — a patient fish hunter.', 'Herons wade the shallows for small fish and', 'frogs; their nesting colonies are counted year', 'to year as a sign of healthy wetlands.'] },
+  { n: 25, title: 'pH STRIP TEST', lines: ['What: how acidic or basic the water is.', 'How: dip a test strip for a few seconds and', 'match its colours to the chart on the vial.', 'Why: most aquatic life needs a pH of roughly', '6.5–8.5; acid rain or runoff can push it out.'] },
+  { n: 26, title: 'WATER TEMPERATURE', lines: ['The single most-recorded reading.', 'A thermometer is held just under the surface,', 'out of direct sun, until the number settles.', 'Temperature sets how much oxygen water can hold', '— and which fish can live there.'] },
 ].map(tp => ({ ...tp, kind: WILD.has(tp.n) ? KIND.w : COMM.has(tp.n) ? KIND.c : KIND.m }))
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -278,6 +279,20 @@ const items = {
     ctx.fillStyle = 'rgba(236,232,220,0.7)'; ctx.beginPath(); ctx.moveTo(ex, ey - 12); ctx.quadraticCurveTo(ex - 16, ey + 2, ex - 4, ey + 16); ctx.lineTo(ex + 2, ey + 12); ctx.closePath(); ctx.fill()
     ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(ex, ey - 13); ctx.lineTo(ex + 1, ey + 13); ctx.stroke()
   },
+  strip: (ctx, { AF, AB }) => {
+    const [hx, hy] = AF[2]
+    ctx.fillStyle = '#f6f6f2'; ctx.fillRect(hx - 1, hy, 2.6, 16)
+    for (let k = 0; k < 3; k++) { ctx.fillStyle = ['#e0a030', '#7ab84a', '#3a8ac0'][k]; ctx.fillRect(hx - 1, hy + 8 + k * 2.6, 2.6, 2) }
+    const [bx, by] = AB[2]
+    ctx.fillStyle = '#f2f0ea'; ctx.beginPath(); ctx.roundRect(bx - 3, by - 14, 7, 15, 2); ctx.fill()
+    for (let k = 0; k < 4; k++) { ctx.fillStyle = ['#e05a3a', '#e0a030', '#7ab84a', '#3a6ac0'][k]; ctx.fillRect(bx - 2, by - 12 + k * 3.2, 5, 2.4) }
+  },
+  thermo: (ctx, { AF, t }) => {
+    const [hx, hy] = AF[2], d = 30 + Math.sin(t * 0.6) * 3
+    ctx.strokeStyle = 'rgba(245,240,226,0.95)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + 3, hy + d); ctx.stroke()
+    ctx.save(); ctx.globalAlpha = 0.8; ctx.fillStyle = '#eef3f6'; ctx.beginPath(); ctx.roundRect(hx + 1.6, hy + d, 3, 13, 1.5); ctx.fill()
+    ctx.fillStyle = '#d83a2a'; ctx.beginPath(); ctx.arc(hx + 3.1, hy + d + 13, 2.2, 0, TAU); ctx.fill(); ctx.restore()
+  },
   picker: (ctx, { AF, AB }) => {
     const [hx, hy] = AF[2]
     ctx.strokeStyle = '#7a8a94'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + 20, -1); ctx.stroke()
@@ -426,9 +441,9 @@ function table(ctx, x, y, s, w = 110) {
 }
 function bench(ctx, x, y, s) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s)
-  ctx.fillStyle = 'rgba(40,52,60,0.14)'; ctx.beginPath(); ctx.ellipse(0, 2, 62, 5, 0, 0, TAU); ctx.fill()
-  ctx.fillStyle = C.woodDark; ctx.fillRect(-48, -24, 5, 24); ctx.fillRect(43, -24, 5, 24)
-  ctx.fillStyle = C.wood; ctx.beginPath(); ctx.roundRect(-56, -28, 112, 7, 3); ctx.fill()
+  ctx.fillStyle = 'rgba(40,52,60,0.14)'; ctx.beginPath(); ctx.ellipse(0, 2, 92, 6, 0, 0, TAU); ctx.fill()
+  ctx.fillStyle = C.woodDark; ctx.fillRect(-76, -24, 5, 24); ctx.fillRect(71, -24, 5, 24)
+  ctx.fillStyle = C.wood; ctx.beginPath(); ctx.roundRect(-86, -28, 172, 7, 3); ctx.fill()
   ctx.restore()
 }
 function reeds(ctx, x, y, s, t, n = 9) {
@@ -451,11 +466,6 @@ function waterLine(ctx, x, y, w, t) {
 }
 
 // ── HUD helpers ───────────────────────────────────────────────────────────
-function brackets(ctx, x, y, r, len) {
-  ctx.beginPath()
-  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.moveTo(x + sx * r, y + sy * (r - len)); ctx.lineTo(x + sx * r, y + sy * r); ctx.lineTo(x + sx * (r - len), y + sy * r) }
-  ctx.stroke()
-}
 function cutRect(ctx, x, y, w, h, k) {
   ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w - k, y); ctx.lineTo(x + w, y + k); ctx.lineTo(x + w, y + h); ctx.lineTo(x + k, y + h); ctx.lineTo(x, y + h - k); ctx.closePath()
 }
@@ -585,12 +595,16 @@ export const shorelineScene = {
     const cast = (t) => { const k = (Math.sin(t * 0.7) + 1) / 2; return { b: [0.2, 0.5], f: [0.4 + k * 1.2, 0.2] } }
     const lower = (t) => ({ b: [0.35, 0.6], f: [0.9, 0.15 + Math.sin(t * 0.5) * 0.05] })
     const sw = (t) => ({ b: [0.9, 0.7], f: [0.75, 0.55] })
-    const d1 = dockPt(0.94, 0.5), d2 = dockPt(0.5, 0.22)
+    const d1 = dockPt(0.94, 0.5), d2 = dockPt(0.5, 0.22), d3 = dockPt(0.3, 0.82)
     const people = [
       // 1 Secchi disk — kneeling at the end of the dock
       P({ id: 1, x: d1[0], y: d1[1], face: -1, pose: 'kneel', top: '#1f8a8a', pants: '#2d3f55', vest: '#f28c28', hat: 'cap', hatCol: '#1d2f45', skin: 1, hair: 1, arms: lower, item: items.secchi }),
       // 9 grab sample — casting a bucket from the dock
       P({ id: 9, x: d2[0], y: d2[1], face: -1, top: '#c84b3c', pants: '#3b5577', hat: 'toque', hatCol: '#2f6c8a', skin: 3, arms: cast, item: items.bucket }),
+      // 26 water temperature — thermometer on a cord off the dock's edge
+      P({ id: 26, x: d3[0], y: d3[1], face: 1, pose: 'kneel', top: '#e0a63a', pants: '#2d3f55', skin: 4, hair: 4, hairStyle: 'bun', arms: lower, item: items.thermo }),
+      // 25 pH — bending at the water's edge with a test strip and vial
+      P({ id: 25, x: 652, y: 600, face: -1, pose: 'bend', top: '#c84b3c', pants: '#30424e', skin: 1, hair: 0, hairStyle: 'curly', arms: () => ({ b: [0.9, 1.1], f: [0.35, 0.1] }), item: items.strip }),
       // 12 eDNA — kneeling at the waterline with a sterile bag
       P({ id: 12, x: 214, y: 612, face: 1, pose: 'kneel', top: '#5b4a9a', pants: '#2f3842', skin: 2, hair: 5, hairStyle: 'pony', arms: lower, item: items.bag }),
       // 3 conductivity — wading with probe + meter
@@ -615,8 +629,10 @@ export const shorelineScene = {
       P({ id: 131, x: 790, y: 806, face: -1, top: '#e0a63a', pants: '#3b5577', skin: 2, hair: 2, hairStyle: 'long', pack: '#7a3a2a', arms: () => ({ b: [0.1, 0.3], f: [0.55, 0.9] }), item: items.clip }),
       P({ id: 132, x: 842, y: 812, face: -1, top: '#c84b3c', pants: '#262c3a', skin: 5, hair: 0, hat: 'toque', hatCol: '#2f6c9a', arms: () => ({ b: [0.05, 0.25], f: [0.1, 0.35] }), nod: 1 }),
       // 18 community knowledge — an elder sharing with a youth on a bench
-      P({ id: 18, x: 404, y: 822, face: 1, pose: 'sit', top: '#7a2e2e', pants: '#3a3a3a', skin: 0, hair: 3, hairStyle: 'long', arms: (t) => ({ b: [0.55, 0.9], f: [0.8 + Math.sin(t * 1.1) * 0.25, 1.1] }) }),
-      P({ id: 181, x: 470, y: 824, face: -1, pose: 'sit', top: '#2f6c9a', pants: '#30424e', skin: 2, hair: 1, hairStyle: 'short', arms: () => ({ b: [0.7, 1.4], f: [0.6, 1.3] }), item: items.clip, nod: 1.5 }),
+      // (sitting apart: the elder points out over the water while the young
+      // volunteer writes it down)
+      P({ id: 18, x: 360, y: 822, face: 1, pose: 'sit', top: '#7a2e2e', pants: '#3a3a3a', skin: 0, hair: 3, hairStyle: 'long', look: 0.5, arms: (t) => ({ b: [1.35, -0.55], f: [2.2 + Math.sin(t * 0.7) * 0.06, 0.02] }) }),
+      P({ id: 181, x: 522, y: 824, s: sc(824) * 0.82, face: -1, pose: 'sit', top: '#2f9a6c', pants: '#30424e', skin: 2, hair: 1, hairStyle: 'short', hat: 'cap', hatCol: '#e07a2a', pack: '#3d5a46', arms: (t) => ({ b: [1.25, 1.0], f: [1.1, 1.35 + Math.sin(t * 7) * 0.05] }), item: items.clip, nod: 2 }),
     ]
     const geese = [[262, 712, 1], [300, 724, -1], [330, 706, 1], [214, 730, 1], [356, 734, -1]].map(([x, y, f]) => ({ x, y, f, ph: rnd() * TAU }))
     // volunteers on the move: walk a path, pause at each end, walk back
@@ -777,7 +793,7 @@ export const shorelineScene = {
     const order = s.people.concat(moving).sort((a, b) => a.y - b.y)
     for (const pr of order) {
       if (pr.id === 13) { tent(ctx, 745, 812, sc(812)); table(ctx, 712, 806, sc(806), 96); kitOnTable(ctx, 712, 806, sc(806), t) }
-      if (pr.id === 18) bench(ctx, 437, 826, sc(826))
+      if (pr.id === 18) bench(ctx, 441, 826, sc(826))
       if (pr.id === 8) { const ss = pr.s; ctx.strokeStyle = '#5a636b'; ctx.lineWidth = 2.4 * ss; ctx.beginPath(); ctx.moveTo(pr.x - 10 * ss, pr.y); ctx.lineTo(pr.x + 8 * ss, pr.y - 24 * ss); ctx.moveTo(pr.x + 8 * ss, pr.y); ctx.lineTo(pr.x - 10 * ss, pr.y - 24 * ss); ctx.stroke(); ctx.fillStyle = '#2f5d86'; ctx.fillRect(pr.x - 13 * ss, pr.y - 27 * ss, 24 * ss, 4 * ss) }
       if (pr.wade) {
         // wading: cut the figure at the waterline so the real water shows below
@@ -789,7 +805,7 @@ export const shorelineScene = {
     }
     // people: where each activity's marker sits
     const at = (id, dy = 55, r = 40) => { const pr = s.people.find(q => q.id === id); return { x: pr.x, y: pr.y - dy * pr.s, r: r * pr.s } }
-    Object.assign(pos, { 1: at(1, 40), 9: at(9), 12: at(12, 36), 3: at(3), 2: at(2), 4: at(4), 17: at(17), 5: at(5, 50, 50), 16: at(16), 13: { x: 745, y: 740, r: 84 }, 18: { x: 437, y: 780, r: 60 } })
+    Object.assign(pos, { 1: at(1, 40), 9: at(9), 12: at(12, 36), 3: at(3), 2: at(2), 4: at(4), 17: at(17), 25: at(25, 45), 26: at(26, 40), 5: at(5, 50, 50), 16: at(16), 13: { x: 745, y: 740, r: 84 }, 18: { x: 441, y: 790, r: 40 } })
 
     // ═══ FIELD-GUIDE LAYER ═══
     const v = env.view || { x0: 0, y0: 0, x1: VW, y1: VH }, narrow = v.x1 - v.x0 < 900
@@ -798,14 +814,13 @@ export const shorelineScene = {
     {
       const st = pos[8]
       ctx.save(); ctx.setLineDash([3, 7]); ctx.strokeStyle = `rgba(${CY},0.28)`; ctx.lineWidth = 1
-      const links = [1, 2, 3, 4, 5, 6, 7, 9, 12]
+      const links = [1, 2, 3, 4, 5, 6, 7, 9, 12, 25, 26]
       ctx.beginPath(); for (const n of links) { const q = pos[n]; ctx.moveTo(q.x, q.y); ctx.lineTo(st.x, st.y) } ctx.stroke(); ctx.setLineDash([])
       links.forEach((n, i) => { const q = pos[n], u = (t * 0.3 + i * 0.37) % 1; ctx.fillStyle = `rgba(${CY},${(0.95 * Math.sin(u * Math.PI)).toFixed(3)})`; ctx.fillRect(lerp(q.x, st.x, u) - 1.6, lerp(q.y, st.y, u) - 1.6, 3.2, 3.2) })
       ctx.restore()
     }
-    // slow scan sweep: each activity lights up as it passes
+    // labels drift on in a slow left-to-right wave (nothing drawn for the wave itself)
     const SW = 11, swx = ((t % SW) / SW) * (VW + 300) - 150
-    { const g = ctx.createLinearGradient(swx - 160, 0, swx, 0); g.addColorStop(0, `rgba(${CY},0)`); g.addColorStop(1, `rgba(${CY},0.06)`); ctx.fillStyle = g; ctx.fillRect(swx - 160, 0, 160, VH); ctx.fillStyle = `rgba(${CY},0.28)`; ctx.fillRect(swx - 0.6, 0, 1.2, VH) }
     tps.forEach((q, i) => { if (Math.abs(q.x - swx) < 6) s.acq[i] = t })
     // pointer
     const HIT = 44
@@ -833,25 +848,36 @@ export const shorelineScene = {
         s.seen.add(s.tour.i)
       }
     }
-    // brackets + labels
+    // markers: a soft glowing numbered pin floating over each activity
     ctx.save()
     tps.forEach((q, i) => {
-      const since = t - s.acq[i], on = i === hover || i === s.active || i === s.tour.i, lit = since < 1.8, flash = since < 0.35
-      const r = Math.max(14, q.r) * (on ? 1 + 0.06 * Math.sin(t * 6) : 1)
-      ctx.strokeStyle = on || flash ? `rgba(${MG},0.95)` : `rgba(${CY},${lit ? 0.95 : 0.55})`
-      ctx.lineWidth = on ? 2 : 1.4
-      brackets(ctx, q.x, q.y, r, Math.max(6, r * 0.3))
-      ctx.font = `700 10px ${MONO}`
-      const id = String(q.tp.n).padStart(2, '0')
-      ctx.fillStyle = 'rgba(7,10,26,0.7)'; ctx.fillRect(q.x + r + 2, q.y - r - 1, 16, 12)
-      ctx.fillStyle = on ? `rgb(${MG})` : `rgb(${CY})`; ctx.fillText(id, q.x + r + 4, q.y - r + 8.5)
-      if ((lit || on) && i !== s.active && i !== s.tour.i && i !== hover) {
-        const a = on ? 1 : Math.min(1, (1.8 - since) / 0.5)
+      const since = t - s.acq[i], on = i === hover || i === s.active || i === s.tour.i, lit = since < 1.8
+      const col = on ? MG : CY, bob = Math.sin(t * 1.6 + i * 0.9) * 2
+      const px = q.x, py = q.y - Math.max(14, q.r) - 10 + bob, pr = on ? 11 : 8.5
+      if (on) { // gentle light around the activity itself
+        ctx.globalCompositeOperation = 'lighter'
+        const g = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, Math.max(30, q.r * 1.5))
+        g.addColorStop(0, `rgba(${col},0.16)`); g.addColorStop(1, `rgba(${col},0)`)
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(30, q.r * 1.5), 0, TAU); ctx.fill()
+        ctx.globalCompositeOperation = 'source-over'
+      }
+      const glow = ctx.createRadialGradient(px, py, 0, px, py, pr * 2.6)
+      glow.addColorStop(0, `rgba(${col},${on ? 0.45 : lit ? 0.35 : 0.2})`); glow.addColorStop(1, `rgba(${col},0)`)
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(px, py, pr * 2.6, 0, TAU); ctx.fill()
+      ctx.strokeStyle = `rgba(${col},0.55)`; ctx.lineWidth = 1.2
+      ctx.beginPath(); ctx.moveTo(px, py + pr); ctx.lineTo(px, py + pr + 7); ctx.stroke()
+      ctx.fillStyle = 'rgba(7,10,26,0.88)'; ctx.beginPath(); ctx.arc(px, py, pr, 0, TAU); ctx.fill()
+      ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = on ? 2 : 1.4; ctx.stroke()
+      ctx.fillStyle = on ? '#ffffff' : `rgb(${col})`; ctx.font = `700 ${on ? 10 : 8.5}px ${MONO}`; ctx.textAlign = 'center'
+      ctx.fillText(String(q.tp.n), px, py + (on ? 3.6 : 3)); ctx.textAlign = 'left'
+      if (lit && !on) {
+        const a = Math.min(1, (1.8 - since) / 0.5)
         ctx.font = `700 11px ${MONO}`
-        const w = ctx.measureText(q.tp.title).width + 16, lx = q.x + r + 2, ly = q.y - r - 20
+        const w = ctx.measureText(q.tp.title).width + 16, ly = py - 8.5
+        let lx = px + pr + 6; if (lx + w > v.x1 - 60) lx = px - pr - 6 - w
         ctx.globalAlpha = a
         ctx.fillStyle = 'rgba(7,10,26,0.86)'; cutRect(ctx, lx, ly, w, 17, 5); ctx.fill()
-        ctx.fillStyle = on ? `rgb(${MG})` : `rgb(${CY})`; ctx.fillRect(lx, ly, 2.4, 17)
+        ctx.fillStyle = `rgb(${CY})`; ctx.fillRect(lx, ly, 2.4, 17)
         ctx.fillText(q.tp.title, lx + 9, ly + 12.5)
         ctx.globalAlpha = 1
       }
