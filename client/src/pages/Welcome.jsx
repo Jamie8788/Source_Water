@@ -30,6 +30,9 @@ import { underScene } from './welcomeScenes'
 import { directionsScene, turtleScene, nightScene } from './welcomeScenes2'
 import { toggleSound } from './welcomeSound'
 import GlobeHero from '../components/landing/GlobeHero'
+// futuristic display face for landing headings / labels (self-hosted, like DM Sans)
+import '@fontsource/orbitron/700.css'
+import '@fontsource/orbitron/800.css'
 
 const SECTIONS = ['globe', 'shore', 'under', 'network', 'turtle', 'night']
 
@@ -168,14 +171,14 @@ export default function Welcome() {
         <CanvasScene scene={underScene} seed={11} className="wv-canvas" />
         {/* compact corner panel — everything else lives in the canvas bubbles */}
         <div className="wv-under-panel">
-          <div className="wv-kicker">01 // Deep scan</div>
+          <div className="wv-kicker">01 // Dive</div>
           <h2>A living lake reads back.</h2>
           <p>
             Every creature here is a bioindicator — its presence, or absence,
             tells you what the water is really doing. Pilot the research sub,
-            scan the lake and click any animal to hear what it reveals.
+            explore the lake and click any animal to hear what it reveals.
           </p>
-          <p className="wv-taphint"><Sparkles size={13} /> Move to pilot · click to scan</p>
+          <p className="wv-taphint"><Sparkles size={13} /> Move to pilot · click to learn</p>
         </div>
         <button className="wv-scroll-hint" onClick={() => scrollTo(3)} aria-label="Scroll to next section">
           <ChevronDown size={20} />
@@ -585,6 +588,9 @@ export default function Welcome() {
           .wv-section .wv-info, .wv-section .wv-card-grid, .wv-section .wv-dir-info,
           .wv-section .wv-turtle-art, .wv-section .wv-night-content { opacity: 1; transform: none; }
         }
+        /* futuristic display type for the panel headings, labels and buttons */
+        .wv-shore-panel h2, .wv-under-panel h2 { font-family: "Orbitron", "DM Sans", system-ui, sans-serif; font-weight: 700; letter-spacing: 0.01em; font-size: clamp(21px, 2.3vw, 29px); line-height: 1.2; }
+        .wv-shore-panel .wv-kicker, .wv-under-panel .wv-kicker, .wv-shore-panel .wv-cta, .wv-shore-panel .wv-taphint, .wv-under-panel .wv-taphint, .wv-cta-small { font-family: "Orbitron", "DM Sans", system-ui, sans-serif; }
       `}</style>
     </div>
   )

@@ -11,6 +11,7 @@
   "dependencies": {
     "@brightspace-ui/core": "^3.230.0",
     "@fontsource/dm-sans": "^5.2.8",
+    "@fontsource/orbitron": "^5.3.1",
     "@react-three/drei": "^9.109.2",
     "@react-three/fiber": "^8.17.10",
     "@react-three/postprocessing": "^2.16.2",

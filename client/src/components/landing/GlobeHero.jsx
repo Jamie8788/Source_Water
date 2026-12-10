@@ -7,7 +7,7 @@
  * Water Rangers calls). If the data can't load, numbers are hidden, never
  * replaced with guesses.
  *
- * The "Now tracking" panel follows the globe's tour of the most recently
+ * The "Now visiting" panel follows the globe's tour of the most recently
  * sampled real sites.
  */
 import { useEffect, useMemo, useState, useCallback } from 'react'
@@ -52,6 +52,8 @@ function CountUp({ value }) {
 const fmtCoord = (lat, lng) =>
   `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lng).toFixed(2)}°${lng >= 0 ? 'E' : 'W'}`
 
+const MILITARY_RE = /\b(army|military|armou?ry|barracks|cadets?|navy|naval|air ?force|defen[cs]e|garrison|battalion|regiment|artillery|rifle|firing range|gun ?club|cfb)\b/i
+
 export default function GlobeHero({ onEnter, onExplore }) {
   const [data, setData] = useState(null)
   const [state, setState] = useState('loading') // loading | ready | unavailable
@@ -72,8 +74,12 @@ export default function GlobeHero({ onEnter, onExplore }) {
     return () => { cancelled = true; clearTimeout(retry) }
   }, [])
 
+  // The tour features real sites, but skips any whose name sounds military
+  // (e.g. "Army Trail …") so the first impression stays about water and
+  // community. Those sites are still plotted on the globe like every other.
   const tour = useMemo(() => (data?.recent || [])
     .filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lng))
+    .filter(r => !MILITARY_RE.test(`${r.name || ''} ${r.water_body || ''}`))
     .map(r => ({ ...r, sub: [r.water_body, timeAgo(r.last_observation_at) && `sampled ${timeAgo(r.last_observation_at)}`].filter(Boolean).join(' · ') })),
   [data])
   const onTour = useCallback((i) => setActive(i), [])
@@ -341,6 +347,10 @@ export default function GlobeHero({ onEnter, onExplore }) {
         @media (prefers-reduced-motion: reduce) {
           .gh *, .gh *::before, .gh *::after { animation: none !important; transition: none !important; }
         }
+        /* futuristic display type */
+        .gh-h1 { font-family: "Orbitron", "DM Sans", system-ui, sans-serif; font-weight: 800; letter-spacing: 0; font-size: clamp(32px, 4.2vw, 62px); line-height: 1.06; }
+        .gh-btn, .gh-track-head, .gh-chip b, .gh-track-name { font-family: "Orbitron", "DM Sans", system-ui, sans-serif; }
+        .gh-track-name { font-size: 16px; letter-spacing: .01em; }
       `}</style>
     </div>
   )

@@ -419,14 +419,13 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
         }
       }
 
-      // Hover ring + tooltip
+      // Hover glow + tooltip
       if (best >= 0) {
         const [sx, sy] = project(cl[best], sl[best], cg[best], sg[best])
         const hg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 16)
         hg.addColorStop(0, `rgba(${MG},0.45)`); hg.addColorStop(1, `rgba(${MG},0)`)
         ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(sx, sy, 16, 0, Math.PI * 2); ctx.fill()
-        ctx.strokeStyle = `rgba(${MG},0.95)`; ctx.lineWidth = 1.5
-        ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.stroke()
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(sx, sy, 2.4, 0, Math.PI * 2); ctx.fill()
         if (tipRef.current) { tipRef.current.style.left = `${sx}px`; tipRef.current.style.top = `${sy}px` }
         if (best !== hoverIdx) {
           const p = points[best]
