@@ -141,7 +141,7 @@ export default function Welcome() {
       <section className="wv-section wv-shore" data-scene="shore">
         <CanvasScene scene={shorelineScene} seed={7} className="wv-canvas" />
         <div className="wv-shore-panel">
-          <div className="wv-kicker">Overwatch // the shoreline</div>
+          <div className="wv-kicker">Field guide // the shoreline</div>
           <h2>See how every reading is taken.</h2>
           <p>
             A Great Lakes shoreline where every person is running a real test
@@ -155,7 +155,7 @@ export default function Welcome() {
               <Sparkles size={14} /> Guided journey
             </button>
           </div>
-          <p className="wv-taphint"><Sparkles size={13} /> Hover or tap any target</p>
+          <p className="wv-taphint"><Sparkles size={13} /> Hover or tap anyone</p>
         </div>
         <button className="wv-scroll-hint" onClick={() => scrollTo(2)} aria-label="Scroll to next section">
           <span>Scroll to discover</span>

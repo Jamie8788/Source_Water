@@ -107,6 +107,9 @@ export function mountScene(canvas, scene, opts = {}) {
     scale = Math.max(cw / vw, ch / vh)
     offX = (cw - vw * scale) / 2
     offY = (ch - vh * scale) / 2
+    // the part of the virtual space actually on screen (scenes may use it to
+    // keep cards and HUD inside the visible crop)
+    env.view = { x0: -offX / scale, y0: -offY / scale, x1: (cw - offX) / scale, y1: (ch - offY) / scale }
   }
   resize()
   const ro = new ResizeObserver(resize)
@@ -129,9 +132,12 @@ export function mountScene(canvas, scene, opts = {}) {
   // (hero text, buttons) don't block the living world underneath
   const host = opts.pointerHost || canvas.parentElement || canvas
   function onMove(e) {
+    // map CSS px → canvas px from the live rect, so a CSS transform on the
+    // section (e.g. the entrance zoom) can't skew the pointer
     const rect = canvas.getBoundingClientRect()
-    pointer.x = ((e.clientX - rect.left) * dpr - offX) / scale
-    pointer.y = ((e.clientY - rect.top) * dpr - offY) / scale
+    const kx = canvas.width / (rect.width || 1), ky = canvas.height / (rect.height || 1)
+    pointer.x = ((e.clientX - rect.left) * kx - offX) / scale
+    pointer.y = ((e.clientY - rect.top) * ky - offY) / scale
     pointer.moved = performance.now()
     pointer.inside = true
   }

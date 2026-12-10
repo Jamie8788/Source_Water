@@ -149,7 +149,7 @@ export default function GlobeHero({ onEnter, onExplore }) {
         {cur && (
           <aside className="gh-track" aria-live="polite">
             <div className="gh-track-head">
-              <span><Radar size={13} /> Target lock</span>
+              <span><Radar size={13} /> Site focus</span>
               <em>{String(active + 1).padStart(2, '0')} / {String(tour.length).padStart(2, '0')}</em>
             </div>
             <div className="gh-track-name" key={`n${active}`}>{cur.name}</div>
@@ -290,7 +290,7 @@ export default function GlobeHero({ onEnter, onExplore }) {
         .gh-skel-sm { height: 12px; width: 120px; margin-top: 8px; }
         @keyframes ghShim { to { background-position: -200% 0; } }
 
-        /* target-lock panel */
+        /* site-focus panel */
         .gh-track { align-self: flex-start; margin-top: 4vh; width: 310px; padding: 16px 18px 14px; position: relative;
           background: linear-gradient(180deg, rgba(10,6,30,.82), rgba(4,2,14,.78)); border: 1px solid rgba(0,240,255,.4);
           backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 0 40px rgba(0,240,255,.12), inset 0 0 30px rgba(255,62,205,.05);
