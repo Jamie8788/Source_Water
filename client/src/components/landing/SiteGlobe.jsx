@@ -66,7 +66,7 @@ function makeSprite(rgb, size = 32) {
 // shortest signed angular difference a→b
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d }
 
-export default function SiteGlobe({ points, tour = [], onTour, className, ariaLabel, zoomed = false }) {
+export default function SiteGlobe({ points, tour = [], onTour, className, ariaLabel, zoomed = false, still = false }) {
   const wrapRef = useRef(null)
   const canvasRef = useRef(null)
   const tipRef = useRef(null)
@@ -81,7 +81,9 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    // still = landing animation switched off: no spin, sweep, pings or tour;
+    // the globe only redraws when the visitor hovers or drags it
+    const reduced = still || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     const n = points.length
     const cl = new Float32Array(n), sl = new Float32Array(n)
     const cg = new Float32Array(n), sg = new Float32Array(n)
@@ -485,7 +487,7 @@ export default function SiteGlobe({ points, tour = [], onTour, className, ariaLa
       canvas.removeEventListener('pointercancel', onUp)
       canvas.removeEventListener('pointerleave', onLeave)
     }
-  }, [points, tour, zoomed])
+  }, [points, tour, zoomed, still])
 
   return (
     <div ref={wrapRef} className={className} style={{ position: 'relative' }}>

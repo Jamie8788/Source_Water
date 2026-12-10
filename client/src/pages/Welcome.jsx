@@ -16,20 +16,22 @@
  *   4. Turtle Island — the community artwork, fully animated.
  *   5. Twilight — aurora, moonpath and the final call to action.
  *
- * The engine respects prefers-reduced-motion and the global sw-no-anim
- * kill-switch by rendering a single frozen frame.
+ * Animation is OFF by default (accessibility — see landingMotion.js): every
+ * scene shows a still frame until the visitor presses "Animation: off" to
+ * turn it on. The choice is remembered in this browser.
  *
  * Route: "/" for signed-out visitors. Sign-in lives at /login.
  */
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, Droplets, Map as MapIcon, Users, Sparkles, ArrowRight, Volume2, VolumeX } from 'lucide-react'
+import { ChevronDown, Droplets, Map as MapIcon, Users, Sparkles, ArrowRight, Volume2, VolumeX, Play, Pause } from 'lucide-react'
 import { mountScene } from './welcomeEngine'
 import { shorelineScene, fireLightTrail } from './welcomeShoreline'
 import { underScene } from './welcomeScenes'
 import { directionsScene, turtleScene, nightScene } from './welcomeScenes2'
 import { toggleSound } from './welcomeSound'
 import GlobeHero from '../components/landing/GlobeHero'
+import { useLandingMotion, setLandingMotion, landingMotionOn, STILL_CSS } from './landingMotion'
 // futuristic display face for landing headings / labels (self-hosted, like DM Sans)
 import '@fontsource/orbitron/700.css'
 import '@fontsource/orbitron/800.css'
@@ -55,6 +57,7 @@ export default function Welcome() {
   const [active, setActive] = useState(0)
   const [scrolled, setScrolled] = useState(false)
   const [sound, setSound] = useState(false)
+  const motion = useLandingMotion()
 
   const goSignIn = useCallback(() => navigate('/login'), [navigate])
   const journeyTimers = useRef([])
@@ -67,7 +70,7 @@ export default function Welcome() {
 
   const scrollTo = useCallback((idx) => {
     const el = containerRef.current?.querySelectorAll('.wv-section')?.[idx]
-    el?.scrollIntoView({ behavior: 'smooth' })
+    el?.scrollIntoView({ behavior: landingMotionOn() ? 'smooth' : 'auto' })
   }, [])
 
   // Guided journey: a controlled cinematic ride through every scene.
@@ -108,7 +111,7 @@ export default function Welcome() {
   }, [])
 
   return (
-    <div className="wv-root" ref={containerRef}>
+    <div className={`wv-root${motion ? '' : ' sw-still'}`} ref={containerRef}>
       <div className={`wv-topbar${scrolled ? ' wv-topbar-glass' : ''}`}>
         <div className="wv-brand">
           <Droplets size={20} />
@@ -124,6 +127,17 @@ export default function Welcome() {
         title={sound ? 'Sound off' : 'Waves & gulls'}
       >
         {sound ? <Volume2 size={17} /> : <VolumeX size={17} />}
+      </button>
+
+      {/* Animation is off by default; visitors choose to turn it on */}
+      <button
+        className={`wv-motion${motion ? ' on' : ''}`}
+        onClick={() => setLandingMotion(!motion)}
+        aria-pressed={motion}
+        aria-label={motion ? 'Animation is on. Turn animation off' : 'Animation is off. Turn animation on'}
+      >
+        {motion ? <Pause size={15} /> : <Play size={15} />}
+        <span>Animation: {motion ? 'on' : 'off'}</span>
       </button>
 
       <nav className="wv-dots" aria-label="Scene navigation">
@@ -324,6 +338,18 @@ export default function Welcome() {
         }
         .wv-sound:hover { transform: scale(1.08); border-color: rgba(150,210,250,0.6); }
         .wv-sound:focus-visible { outline: 2px solid #7cc4ea; outline-offset: 3px; }
+        .wv-motion {
+          position: fixed; left: 70px; bottom: 18px; z-index: 60; height: 42px; padding: 0 16px 0 13px;
+          display: flex; align-items: center; gap: 8px; border-radius: 999px; cursor: pointer;
+          color: #e8f2fc; font: 600 13px "DM Sans", system-ui, sans-serif; letter-spacing: .02em;
+          background: rgba(6,16,28,0.72); border: 1px solid rgba(150,210,250,0.45); backdrop-filter: blur(10px);
+        }
+        .wv-motion:hover { border-color: rgba(150,210,250,0.8); }
+        .wv-motion.on { border-color: rgba(0,240,255,0.6); }
+        .wv-motion:focus-visible { outline: 2px solid #7cc4ea; outline-offset: 3px; }
+        ${STILL_CSS}
+        .wv-root.sw-still .wv-section .wv-info, .wv-root.sw-still .wv-section .wv-card-grid, .wv-root.sw-still .wv-section .wv-dir-info,
+        .wv-root.sw-still .wv-section .wv-turtle-art, .wv-root.sw-still .wv-section .wv-night-content { opacity: 1; transform: none; }
 
         /* ── Buttons ───────────────────────────────────────────── */
         .wv-cta {
