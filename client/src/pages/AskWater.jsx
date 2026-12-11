@@ -85,6 +85,16 @@ function matchCustomAnswer(text) {
   return null
 }
 
+// Ask Water is a general guide: it has NO access to any site's readings, so
+// it must never guess counts or values. Questions asking for site-specific
+// numbers get a straight answer pointing to the tools that read the real data
+// (Wet Lab loads every observation for a site; Dive into Data lists them).
+const SITE_DATA_RE = /\b(how many|number of|count of|total)\b[^?.!]{0,40}\b(readings?|observations?|samples?|measurements?|tests?|data ?points?|visits?)\b|\b(latest|last|recent|most recent|current|today'?s)\b[^?.!]{0,25}\b(readings?|results?|samples?|measurements?|values?|observations?)\b|\b(readings?|observations?|results?|measurements?)\b[^?.!]{0,20}\b(at|for|from|in) (this|that|the) (site|location|spot|creek|lake|river)\b/i
+const SITE_DATA_ANSWER = "I can't see the readings for individual sites, so I won't guess a number. For real figures, open [Wet Lab](/ai-lab), pick the site, and ask there: it loads every reading for that site and answers from the actual data. You can also browse each reading yourself in [Dive into Data](/explorer)."
+function matchSiteDataQuestion(text) {
+  return SITE_DATA_RE.test(text || '') ? SITE_DATA_ANSWER : null
+}
+
 // Strip emojis from AI-generated text before displaying/speaking
 function stripEmojis(s) {
   return (s || '')
@@ -306,7 +316,7 @@ export default function AskWater() {
     setMessages(hist)
 
     // Curated override — match the question against team-approved answers first
-    const curated = matchCustomAnswer(msg)
+    const curated = matchCustomAnswer(msg) || matchSiteDataQuestion(msg)
     if (curated) {
       setMessages(p=>[...p,{role:'assistant',content:curated,model:'curated'}])
       // Curated answers never call a model, so log the question separately —
@@ -322,7 +332,7 @@ export default function AskWater() {
     try {
       const {data}=await api.post('/ai/public-chat',{
         messages:[
-          {role:'system',content:"You are Water, a cheerful water-drop character and water quality guide for SOURCE Water — a platform managed by NORDIK Institute that covers lower Lake Superior, the St. Marys River, and the North Channel of Lake Huron. Answer in 2 to 4 friendly sentences. Do not use markdown, asterisks, or emojis of any kind. Never provide drinking water safety indicators, potability assessments, or drinking-water compliance advice — drinking water is strictly regulated and outside the scope of this platform; if asked, politely redirect to local public health authorities. Be warm, speak simply, and encourage curiosity. If a user asks who made you, say the SOURCE Water team at NORDIK Institute. Remind users you are still learning and may make mistakes."},
+          {role:'system',content:"You are Water, a cheerful water-drop character and water quality guide for SOURCE Water — a platform managed by NORDIK Institute that covers lower Lake Superior, the St. Marys River, and the North Channel of Lake Huron. Answer in 2 to 4 friendly sentences. Do not use markdown, asterisks, or emojis of any kind. Never provide drinking water safety indicators, potability assessments, or drinking-water compliance advice — drinking water is strictly regulated and outside the scope of this platform; if asked, politely redirect to local public health authorities. Be warm, speak simply, and encourage curiosity. If a user asks who made you, say the SOURCE Water team at NORDIK Institute. Remind users you are still learning and may make mistakes. You do NOT have access to any monitoring site's readings, counts, dates or results: never guess or invent them, and never point people to field crews, portals or databases you don't know exist. If someone wants numbers for a specific site, tell them to open Wet Lab, pick the site and ask there, because it answers from that site's real readings."},
           ...hist.slice(-10).map(m=>({role:m.role,content:m.content})),
         ]
       })
