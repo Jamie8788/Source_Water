@@ -263,7 +263,7 @@ export default function Welcome() {
             Create your free account <ArrowRight size={18} />
           </button>
           <div className="wv-credits">
-            SOURCE Water · NORDIK Institute · powered by Water Rangers open data
+            SOURCE Water · NORDIK Institute
           </div>
         </div>
       </section>

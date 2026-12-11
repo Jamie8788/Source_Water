@@ -115,7 +115,7 @@ export default function GlobeHero({ onEnter, onExplore }) {
       <div className="gh-globe-wrap">
         {data?.points?.length
           ? <SiteGlobe points={data.points} tour={tour} onTour={onTour} className="gh-globe" zoomed still={!motion}
-              ariaLabel={`Globe showing ${fmt(data.sites)} real Water Rangers monitoring sites`} />
+              ariaLabel={`Globe showing ${fmt(data.sites)} real community monitoring sites`} />
           : <div className="gh-globe gh-globe-empty">
               <span>{state === 'unavailable' ? 'The live site map is unavailable right now.' : 'Acquiring live site network…'}</span>
             </div>}
@@ -130,7 +130,7 @@ export default function GlobeHero({ onEnter, onExplore }) {
 
       <div className="gh-content">
         <div className="gh-copy">
-          <div className="gh-chip"><i className="gh-live" /><b>LIVE</b> Updated daily from Water Rangers open data</div>
+          <div className="gh-chip"><i className="gh-live" /><b>LIVE</b> Updated daily from open community data</div>
           <h1 className="gh-h1">
             <span className="gh-glitch" data-text="Where water">Where water</span><br />
             <span className="gh-glitch" data-text="meets">meets</span> <span className="gh-neon gh-glitch" data-text="community.">community.</span>
@@ -162,7 +162,7 @@ export default function GlobeHero({ onEnter, onExplore }) {
               <em>{String(active + 1).padStart(2, '0')} / {String(tour.length).padStart(2, '0')}</em>
             </div>
             <div className="gh-track-name" key={`n${active}`}>{cur.name}</div>
-            <div className="gh-track-meta">{[cur.water_body, cur.country].filter(Boolean).join(' · ') || 'Water Rangers site'}</div>
+            <div className="gh-track-meta">{[cur.water_body, cur.country].filter(Boolean).join(' · ') || 'Monitoring site'}</div>
             <div className="gh-track-row">
               <span>{fmtCoord(cur.lat, cur.lng)}</span>
               {timeAgo(cur.last_observation_at) && <span className="gh-track-when">Sampled {timeAgo(cur.last_observation_at)}</span>}
