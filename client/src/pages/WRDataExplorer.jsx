@@ -27,7 +27,8 @@ function FitBounds({ bounds }) {
   return null
 }
 import { ResponsiveContainer, AreaChart, Area, LineChart, Line, XAxis, YAxis, CartesianGrid, ReferenceLine, Tooltip as RTooltip } from 'recharts'
-import { getDatasets, getAllDatasets, getOrganizations, getAllOrganizations, getAllLocations, getLocationObservations, getDatasetObservations, getDatasetLocations, QA_STATUS } from '../api/waterRangers'
+import { getDatasets, getAllDatasets, getOrganizations, getAllOrganizations, getAllLocations, getLocationObservations, getDatasetObservations, getDatasetLocations, QA_STATUS, qaNoteInfo } from '../api/waterRangers'
+import { equipmentName } from '../api/wrEquipment'
 import api from '../utils/api'
 import { getPlainEnglish } from '../utils/plainEnglishParams'
 import MarkdownLite from '../components/MarkdownLite'
@@ -999,7 +1000,18 @@ ${context}` },
                         {/* Expanded details */}
                         {isExp && (
                           <div style={{ marginTop: 8, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-                            {o.qa_notes && <div style={{ padding: '5px 8px', borderRadius: 6, marginBottom: 6, background: 'rgba(245,158,11,.06)', fontSize: 11, color: '#fbbf24' }}>⚠️ {o.qa_notes}</div>}
+                            {(() => {
+                              // automatic-check note: orange unless Water Rangers says it was cleared
+                              const qn = qaNoteInfo(o)
+                              if (!qn) return null
+                              if (qn.kind === 'cleared') return (
+                                <div data-qa="cleared" style={{ padding: '5px 8px', borderRadius: 6, marginBottom: 6, background: 'rgba(56,189,248,.06)', border: '1px solid rgba(56,189,248,.18)', fontSize: 11, color: 'var(--text-muted)' }}>
+                                  <span style={{ color: '#38bdf8', fontWeight: 700 }}>✓ Automatic check flagged this, since cleared.</span> {qn.by}.<br />
+                                  <span>Original flag: {qn.text}</span>
+                                </div>
+                              )
+                              return <div data-qa="warn" style={{ padding: '5px 8px', borderRadius: 6, marginBottom: 6, background: 'rgba(245,158,11,.06)', fontSize: 11, color: '#fbbf24' }}>⚠️ {qn.text}</div>
+                            })()}
                             {quantR.map((r, j) => {
                               const info = getParamInfo(r.parameter)
                               return (
@@ -1011,7 +1023,7 @@ ${context}` },
                                     {info.safe !== '—' && <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>(safe: {info.safe})</span>}
                                   </div>
                                   {info.explain && <div style={{ color: 'var(--text-muted)', fontSize: 10, marginLeft: 14 }}>{info.explain}</div>}
-                                  {r.equipment && <div style={{ color: 'var(--text-muted)', fontSize: 9, marginLeft: 14 }}>🔬 {r.equipment.replace(/_/g,' ')}</div>}
+                                  {r.equipment && <div style={{ color: 'var(--text-muted)', fontSize: 9, marginLeft: 14 }}>🔬 {equipmentName(r.equipment)}</div>}
                                 </div>
                               )
                             })}
@@ -1798,7 +1810,7 @@ ${context}` },
                             const equip = shortEquip(r.equipment)
                             const pe = getPlainEnglish(r.parameter)
                             return (
-                              <div key={j} title={[pe?.plain, r.equipment ? `Measured with ${r.equipment.replace(/_/g, ' ')}` : ''].filter(Boolean).join('\n\n')} style={{
+                              <div key={j} title={[pe?.plain, r.equipment ? `Measured with ${equipmentName(r.equipment)}` : ''].filter(Boolean).join('\n\n')} style={{
                                 padding: '5px 8px', borderRadius: 7, background: `${c}10`, border: `1px solid ${c}2e`, borderLeft: `3px solid ${c}`,
                               }}>
                                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>

@@ -132,6 +132,11 @@ export const isConfigured = () => true  // Key is server-side now
 export const clearCache = () => cache.clear()
 
 export const QA_STATUS = {
+  // Water Rangers' real `checked` values, worded as on data.waterrangers.com
+  review_needed: { label: 'Needs review', color: '#f59e0b', desc: 'Flagged by an automatic check, not yet marked as checked' },
+  marked_correct: { label: 'Marked correct by collector', color: '#38bdf8', desc: 'Marked correct by the data collector (an admin may still review it)' },
+  owner_approved: { label: 'Approved by dataset admin', color: '#10b981', desc: 'Approved by the dataset admin' },
+  issue_detected: { label: 'Issue detected', color: '#ef4444', desc: 'Water Rangers detected an issue with this observation' },
   raw: { label: 'Raw', color: '#94a3b8', desc: 'Unreviewed data' },
   reviewed: { label: 'Reviewed', color: '#f59e0b', desc: 'Initial review done' },
   qc_complete: { label: 'QC Complete', color: '#10b981', desc: 'Quality control passed' },
@@ -144,4 +149,27 @@ export default {
   getDatasets, getAllDatasets, getDataset, getDatasetLocations, getDatasetObservations, getDatasetForm,
   getOrganizations, getAllOrganizations, getOrganization,
   getPOIs, isConfigured, clearCache, QA_STATUS,
+}
+
+// How to show an observation's automatic-check note (qa_notes).
+// Water Rangers keeps the original "Review needed: ..." text even after the
+// flag has been dealt with, so the status decides how we present it:
+//   - marked_correct / owner_approved / qc_complete -> 'cleared': shown with
+//     who cleared it (wording from data.waterrangers.com)
+//   - review_needed, or ANY other / missing / unknown status -> 'warn': the
+//     original orange warning. Safe default: we never hide a warning unless
+//     Water Rangers says it was cleared.
+// Returns null only when there is no note at all.
+const QA_CLEARED_BY = {
+  marked_correct: 'Marked correct by the data collector (an admin may still review it)',
+  owner_approved: 'Approved by the dataset admin',
+  qc_complete: 'Quality check complete',
+}
+export function qaNoteInfo(o) {
+  const note = String(o?.qa_notes ?? '').trim()
+  if (!note) return null
+  const st = String(o?.checked ?? '').trim()
+  const by = Object.prototype.hasOwnProperty.call(QA_CLEARED_BY, st) ? QA_CLEARED_BY[st] : null
+  if (!by) return { kind: 'warn', text: note }
+  return { kind: 'cleared', text: note.replace(/^review needed:\s*/i, ''), by }
 }

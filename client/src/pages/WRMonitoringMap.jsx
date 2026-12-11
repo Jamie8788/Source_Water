@@ -33,6 +33,7 @@ import HeatLayer from '../components/map/HeatLayer'
 import StoryLayer, { MapClickCatcher, StoryModal, VIBES } from '../components/map/StoryLayer'
 import CompareDrawer from '../components/map/CompareDrawer'
 import CompareDeepDive from '../components/map/CompareDeepDive'
+import { equipmentName } from '../api/wrEquipment'
 
 // Color by water body type
 const BODY_COLORS = {
@@ -1274,9 +1275,9 @@ export default function WRMonitoringMap() {
               <div style={{ marginBottom: 12 }}>
                 <h4 style={{ color: 'var(--text)', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>🔬 Equipment Used</h4>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
-                  {selected.tested_equipment.map((e, i) => (
+                  {[...new Set(selected.tested_equipment.map(equipmentName))].map((e, i) => (
                     <span key={i} style={{ fontSize: 9, padding: '2px 6px', borderRadius: 4, background: 'rgba(20,184,166,.06)', color: '#14b8a6', border: '1px solid rgba(20,184,166,.12)' }}>
-                      {e.replace(/_/g, ' ')}
+                      {e}
                     </span>
                   ))}
                 </div>
