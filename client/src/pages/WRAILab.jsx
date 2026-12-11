@@ -27,6 +27,7 @@ import { getWRParameter, WR_DOCS_URL } from '../utils/wrParameters'
 import { getPlainEnglish, unitPlain } from '../utils/plainEnglishParams'
 import ParameterDeepDive from '../components/ParameterDeepDive'
 import MarkdownLite from '../components/MarkdownLite'
+import { equipmentName } from '../api/wrEquipment'
 
 // WHO thresholds
 const WHO = {
@@ -904,7 +905,7 @@ function ResearchAI({ site, observations, analysis }) {
 Location: ${site.name}, ${site.body_of_water || ''}, ${(site.water_body_type||'').replace(/_/g,' ')}, ${site.country}
 Coordinates: ${site.latitude}, ${site.longitude}
 Parameters tested: ${(site.tested_parameters||[]).join(', ')}
-Equipment: ${(site.tested_equipment||[]).join(', ')}
+Equipment: ${[...new Set((site.tested_equipment||[]).map(equipmentName))].join(', ')}
 First observation: ${site.first_observation_at || '?'}
 Last observation: ${site.last_observation_at || '?'}
 
