@@ -6,7 +6,7 @@
 const router = require('express').Router()
 const rateLimit = require('express-rate-limit')
 const db = require('../db/connection')
-const { requireAuth } = require('../middleware/auth')
+const { requireAuth, requireAdmin } = require('../middleware/auth')
 const { logAiPrompt } = require('../utils/aiLog')
 const { loadSnapshot, saveSnapshot } = require('../utils/wrSnapshot')
 
@@ -1107,7 +1107,9 @@ router.get('/param-guide', async (req, res) => {
 //    plain language, which AI providers actually work right now, which keys
 //    are set (booleans only — never the secret), and the current provider
 //    order. Turns "AI still broken??" into an exact answer. Safe, read-only. ──
-router.get('/ai-health', async (req, res) => {
+// Admin-only: every call pings each AI provider, so an open URL could be
+// hammered to burn the free quota. Admins run it from Admin → AI Tracking.
+router.get('/ai-health', requireAuth, requireAdmin, async (req, res) => {
   const withTimeout = (p, ms) => Promise.race([
     p,
     new Promise((_, rej) => setTimeout(() => rej(new Error(`timeout after ${ms}ms`)), ms)),
