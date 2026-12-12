@@ -1769,6 +1769,47 @@ const AI_SOURCES = [
 ]
 const SOURCE_LABEL = { 'wetlab-agent': 'Wet Lab', 'ask-water': 'Ask Water', 'ask-water-public': 'Ask Water (public)', 'analyze-dataset': 'Dataset analyze' }
 
+/* Admin-only AI status check: runs GET /wr/ai-health (which sends one tiny
+   test message to each configured AI provider) and shows the result. */
+function AIStatusCheck() {
+  const [res, setRes] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const run = () => {
+    setBusy(true); setErr('')
+    api.get('/wr/ai-health')
+      .then(r => setRes(r.data))
+      .catch(e => { setRes(null); setErr(e.response?.data?.error || e.message || 'Check failed') })
+      .finally(() => setBusy(false))
+  }
+  const keys = res?.keysPresent || {}
+  return (
+    <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 13px', marginBottom: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>AI status</span>
+        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Sends one short test message to each AI provider with a key set.</span>
+        <button onClick={run} disabled={busy} style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: '#6366f1', background: 'rgba(99,102,241,.08)', border: '1px solid rgba(99,102,241,.2)', borderRadius: 8, padding: '5px 11px', cursor: busy ? 'wait' : 'pointer' }}>
+          <RefreshCw size={12} className={busy ? 'animate-spin' : ''}/> {busy ? 'Checking… (up to 15s)' : 'Check AI status'}
+        </button>
+      </div>
+      {err && <div style={{ marginTop: 8, fontSize: 12, color: '#ef4444' }}>{err}</div>}
+      {res && (
+        <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text)', lineHeight: 1.5 }}>
+          <div style={{ fontWeight: 600 }}>{res.summary}</div>
+          {(res.results || []).map(r => (
+            <div key={r.provider} style={{ color: r.ok ? '#10b981' : '#ef4444' }}>
+              {r.ok ? '✓' : '✗'} {r.provider}{res.modelsTried?.[r.provider] ? ` (${res.modelsTried[r.provider]})` : ''} · {r.ms} ms{!r.ok && r.error ? ` · ${r.error}` : ''}
+            </div>
+          ))}
+          <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 4 }}>
+            Keys set: {Object.entries(keys).map(([k, v]) => `${k.replace('_API_KEY', '')} ${v ? 'yes' : 'no'}`).join(' · ')}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function AITrackingPanel() {
   const [rows, setRows] = useState([])
   const [byTab, setByTab] = useState([])
@@ -1811,6 +1852,8 @@ function AITrackingPanel() {
         </button>
       </div>
       <p style={{ fontSize: 11.5, color: 'var(--text-muted)', margin: '0 0 14px' }}>Every question users ask the AI, across all tabs. Logged after each answer is sent, so it never slows the assistant.</p>
+
+      <AIStatusCheck/>
 
       {/* by-tab breakdown */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
