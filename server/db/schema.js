@@ -741,6 +741,17 @@ async function initSchema() {
       )
     `)
     await db.exec(`CREATE INDEX IF NOT EXISTS idx_ai_prompts_created ON ai_prompts (created_at DESC)`)
+    // What the AI answered + a short title for auto-built prompts, so AI
+    // Tracking can show question AND answer. Additive, nullable: safe on the
+    // existing table and trivially reversible (columns are just ignored).
+    await db.exec(`ALTER TABLE ai_prompts ADD COLUMN IF NOT EXISTS response TEXT`).catch(() => {})
+    await db.exec(`ALTER TABLE ai_prompts ADD COLUMN IF NOT EXISTS label TEXT`).catch(() => {})
+    await db.exec(`ALTER TABLE ai_prompts ADD COLUMN IF NOT EXISTS kind TEXT`).catch(() => {})
+    // One-time backfill for rows logged before 'kind' existed (cheap after the
+    // first run: only NULL rows are touched).
+    await db.exec(`UPDATE ai_prompts SET kind = CASE WHEN source = 'param-explainer' OR prompt LIKE 'Parameter:%' THEN 'auto' ELSE 'people' END WHERE kind IS NULL`).catch(() => {})
+    await db.exec(`CREATE INDEX IF NOT EXISTS idx_ai_prompts_kind_created ON ai_prompts (kind, created_at DESC)`).catch(() => {})
+    await db.exec(`CREATE INDEX IF NOT EXISTS idx_ai_prompts_source_created ON ai_prompts (source, created_at DESC)`).catch(() => {})
 
     // Access control: which features (tabs) each role / individual user may
     // use. Opt-out model — absence of a row means allowed. Enforced live.
@@ -1202,6 +1213,14 @@ async function initSchema() {
         created_at TEXT DEFAULT CURRENT_TIMESTAMP
       )
     `)
+    // SQLite has no ADD COLUMN IF NOT EXISTS — a duplicate-column error just means it's already there.
+    for (const col of ['response TEXT', 'label TEXT', 'kind TEXT']) {
+      try { await db.exec(`ALTER TABLE ai_prompts ADD COLUMN ${col}`) } catch { /* already present */ }
+    }
+    try {
+      await db.exec(`UPDATE ai_prompts SET kind = CASE WHEN source = 'param-explainer' OR prompt LIKE 'Parameter:%' THEN 'auto' ELSE 'people' END WHERE kind IS NULL`)
+      await db.exec(`CREATE INDEX IF NOT EXISTS idx_ai_prompts_kind_created ON ai_prompts (kind, created_at DESC)`)
+    } catch { /* non-fatal */ }
     await db.exec(`
       CREATE TABLE IF NOT EXISTS access_rules (
         role TEXT NOT NULL, feature TEXT NOT NULL, allowed INTEGER NOT NULL DEFAULT 1,

@@ -1,6 +1,8 @@
 /**
- * AI via Pollinations.ai — 100% free, no API key, no limits.
- * Uses mistral (fast, ~5s) as primary, falls back to openai, then server route.
+ * askAI — shared helper for the smaller AI features (Reports, Analysis,
+ * Projects, World Environment). Goes through our server (/api/ai/public-chat:
+ * best configured model, usage limits, caching, AI Tracking); falls back to
+ * keyless Pollinations only if our server can't be reached.
  */
 
 const POLLINATIONS = 'https://text.pollinations.ai/openai'
@@ -10,21 +12,33 @@ export async function askAI(messages, systemPrompt = '', maxTokens = 900) {
     ? [{ role: 'system', content: systemPrompt }, ...messages]
     : messages
 
-  // Try mistral first — much faster than openai (~3-6s vs 30-60s)
+  // 1) Our server first: it uses the strongest model we have a key for, the
+  //    shared usage limits, caching and AI Tracking. (Previously the browser
+  //    called Pollinations directly, which skipped all of that.)
+  try {
+    const API = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
+    const token = (() => { try { return localStorage.getItem('sb_access_token') || localStorage.getItem('sw_token') } catch { return null } })()
+    const res = await fetch(`${API}/ai/public-chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ messages: fullMessages, max_tokens: maxTokens, source: 'assistant-widget' }),
+    })
+    if (res.ok) {
+      const data = await res.json()
+      if (data.reply && !data.reply.includes('having a moment')) return data.reply
+    }
+  } catch { /* fall through to the keyless backup */ }
+
+  // 2) Keyless backup only if our server is unreachable.
   for (const model of ['mistral', 'openai']) {
     try {
       const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 25000) // 25s timeout per model
+      const timer = setTimeout(() => ctrl.abort(), 25000)
       const res = await fetch(POLLINATIONS, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: ctrl.signal,
-        body: JSON.stringify({
-          model,
-          messages: fullMessages,
-          max_tokens: maxTokens,
-          temperature: 0.6,
-        }),
+        body: JSON.stringify({ model, messages: fullMessages, max_tokens: maxTokens, temperature: 0.6 }),
       })
       clearTimeout(timer)
       if (!res.ok) continue
@@ -33,20 +47,6 @@ export async function askAI(messages, systemPrompt = '', maxTokens = 900) {
       if (text && text.length > 5) return text
     } catch { /* try next model */ }
   }
-
-  // Fallback: server route
-  try {
-    const API = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
-    const res = await fetch(`${API}/ai/public-chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: fullMessages }),
-    })
-    if (res.ok) {
-      const data = await res.json()
-      if (data.reply && !data.reply.includes("having a moment")) return data.reply
-    }
-  } catch { /* final fallback */ }
 
   return null // caller handles null
 }

@@ -6,6 +6,7 @@ import api from '../utils/api'
 import { useAuth } from '../context/AuthContext'
 import { useCMS } from '../context/CMSContext'
 import SponsorsPanel from '../components/admin/SponsorsPanel'
+import MarkdownLite from '../components/MarkdownLite'
 import {
   ShieldCheck, Users, AlertTriangle, Activity, BarChart2,
   FileText, TrendingUp, TrendingDown,
@@ -1760,14 +1761,34 @@ function DatabasePanel() {
 }
 
 /* ── AI Tracking: what users ask our AI, across every tab (admin-only) ── */
-const AI_SOURCES = [
-  { key: '', label: 'All tabs' },
-  { key: 'wetlab-agent', label: 'Wet Lab' },
-  { key: 'ask-water', label: 'Ask Water' },
-  { key: 'ask-water-public', label: 'Ask Water (public)' },
-  { key: 'analyze-dataset', label: 'Dataset analyze' },
-]
-const SOURCE_LABEL = { 'wetlab-agent': 'Wet Lab', 'ask-water': 'Ask Water', 'ask-water-public': 'Ask Water (public)', 'analyze-dataset': 'Dataset analyze' }
+// Feature names + colours for the source each AI call is logged under.
+const AI_FEATURES = {
+  'wetlab-agent':     { label: 'Wet Lab',            color: '#0d9488' },
+  'ask-water':        { label: 'Ask Water',          color: '#2563eb' },
+  'ask-water-public': { label: 'Ask Water',          color: '#2563eb' },
+  'param-explainer':  { label: 'Parameter explainer', color: '#7c3aed' },
+  'dataset-analyzer': { label: 'Dataset analyzer',   color: '#d97706' },
+  'analyze-dataset':  { label: 'Dataset analyzer',   color: '#d97706' },
+  'data-explorer':    { label: 'Data explorer',      color: '#0891b2' },
+  'research-hub':     { label: 'Research hub',       color: '#db2777' },
+  'assistant-widget': { label: 'Assistant widget',   color: '#64748b' },
+}
+const featureOf = (src) => AI_FEATURES[src] || { label: src || 'unknown', color: '#64748b' }
+// Older rows stored a fixed display name instead of the model id. We don't
+// know the exact model behind those, so show only the provider.
+const LEGACY_PROVIDER = { 'Groq Llama 3.3 70B': 'Groq', 'Gemini Flash': 'Gemini' }
+const providerLabel = (p) => LEGACY_PROVIDER[p] || p
+// The Dataset analyzer's one-click question buttons (older rows were logged as Ask Water).
+const PRESET_QUESTIONS = new Set(['Summarise the key findings.', 'Which parameters are outside safe ranges?', 'Any health or safety concerns in this data?', 'What trends or patterns stand out?'])
+const timeAgo = (d) => {
+  const t = new Date(d).getTime(); if (!Number.isFinite(t)) return ''
+  const s = Math.max(0, (Date.now() - t) / 1000)
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)} d ago`
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
 
 /* Admin-only AI status check: runs GET /wr/ai-health (which sends one tiny
    test message to each configured AI provider) and shows the result. */
@@ -1798,9 +1819,25 @@ function AIStatusCheck() {
           <div style={{ fontWeight: 600 }}>{res.summary}</div>
           {(res.results || []).map(r => (
             <div key={r.provider} style={{ color: r.ok ? '#10b981' : '#ef4444' }}>
-              {r.ok ? '✓' : '✗'} {r.provider}{res.modelsTried?.[r.provider] ? ` (${res.modelsTried[r.provider]})` : ''} · {r.ms} ms{!r.ok && r.error ? ` · ${r.error}` : ''}
+              {r.ok ? '✓' : '✗'} {r.provider}{(r.model || res.modelsTried?.[r.provider]) ? ` (${r.model || res.modelsTried[r.provider]})` : ''} · {r.ms} ms{!r.ok && r.error ? ` · ${r.error}` : ''}
             </div>
           ))}
+          {res.providerOrder && <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 4 }}>Order tried: {res.providerOrder.join(' → ')}</div>}
+          {res.usage && (
+            <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: 'rgba(127,127,127,.07)', fontSize: 11.5, lineHeight: 1.6 }}>
+              <div style={{ fontWeight: 700 }}>Usage today ({res.usage.day}, UTC)</div>
+              <div>All AI features: <strong>{res.usage.globalUsed ?? '?'}</strong>{res.usage.limits?.global ? ` of ${res.usage.limits.global} shared daily budget` : ' (no shared cap)'}</div>
+              <div style={{ color: 'var(--text-muted)' }}>Per person per day: Ask Water {res.usage.limits?.askUser} (signed in) / {res.usage.limits?.askAnon} (visitors) · Wet Lab 5 drops. Change with AI_* settings on the server.</div>
+            </div>
+          )}
+          {res.providerLimits && Object.keys(res.providerLimits).length > 0 && (
+            <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+              <div style={{ fontWeight: 700, color: 'var(--text)' }}>Limits reported by the providers (from their last reply)</div>
+              {Object.entries(res.providerLimits).map(([p, l]) => (
+                <div key={p}>{p}: {l.requestsLimit ? `${l.requestsRemaining ?? '?'} of ${l.requestsLimit} requests left` : ''}{l.tokensLimit ? ` · ${l.tokensRemaining ?? '?'} of ${l.tokensLimit} tokens left (per minute)` : ''}{l.status === 429 ? ' · was rate-limited' : ''}</div>
+              ))}
+            </div>
+          )}
           <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 4 }}>
             Keys set: {Object.entries(keys).map(([k, v]) => `${k.replace('_API_KEY', '')} ${v ? 'yes' : 'no'}`).join(' · ')}
           </div>
@@ -1810,20 +1847,98 @@ function AIStatusCheck() {
   )
 }
 
+function AIAnswer({ text }) {
+  const [open, setOpen] = useState(false)
+  const long = String(text).length > 420
+  return (
+    <div>
+      <div style={{ position: 'relative', maxHeight: open || !long ? 'none' : 150, overflow: 'hidden', fontSize: 12.5, color: 'var(--text)', lineHeight: 1.55 }}>
+        <MarkdownLite text={text}/>
+        {long && !open && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 46, background: 'linear-gradient(transparent, var(--card-bg))' }}/>}
+      </div>
+      {long && (
+        <button onClick={() => setOpen(o => !o)} style={{ marginTop: 4, fontSize: 11.5, fontWeight: 600, color: '#6366f1', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+          {open ? 'Show less' : 'Show full answer'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function AIEntry({ r }) {
+  const [showPrompt, setShowPrompt] = useState(false)
+  const f = featureOf(r.kind === 'auto' ? 'param-explainer' : r.source)
+  const isAuto = r.kind === 'auto'
+  const who = r.display_name || r.username || (r.user_id ? 'User ' + r.user_id : 'Visitor (not signed in)')
+  const isPreset = PRESET_QUESTIONS.has(String(r.prompt || '').trim())
+  const chip = (bg, fg, text, title) => (
+    <span title={title} style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{text}</span>
+  )
+  return (
+    <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
+      {/* meta */}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', padding: '9px 13px', borderBottom: '1px solid var(--border)', fontSize: 11, color: 'var(--text-muted)' }}>
+        {chip(f.color + '1f', f.color, f.label)}
+        {isPreset && chip('rgba(100,116,139,.14)', '#64748b', 'Preset button', 'One of the one-click question buttons, not typed by the person')}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <span style={{ width: 18, height: 18, borderRadius: '50%', background: r.user_id ? '#6366f1' : 'var(--border)', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{r.user_id ? String(who)[0].toUpperCase() : '?'}</span>
+          <span style={{ color: 'var(--text)', fontWeight: 600 }}>{isAuto ? 'Opened by a visitor' : who}</span>
+        </span>
+        {r.site && r.site !== 'global' && <span>· 📍 {r.site}</span>}
+        <span style={{ marginLeft: 'auto' }} title={new Date(r.created_at).toLocaleString()}>{timeAgo(r.created_at)}</span>
+      </div>
+
+      {/* question */}
+      <div style={{ padding: '10px 13px 4px' }}>
+        <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em', color: 'var(--text-muted)', marginBottom: 3 }}>{isAuto ? 'AUTO EXPLAINER' : 'QUESTION'}</div>
+        {isAuto ? (
+          <div>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }}>{r.label || 'Parameter explainer'}</div>
+            <button onClick={() => setShowPrompt(s => !s)} style={{ marginTop: 2, fontSize: 11, color: 'var(--text-muted)', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline' }}>
+              {showPrompt ? 'Hide the data sent to the AI' : 'Show the data sent to the AI'}
+            </button>
+            {showPrompt && <pre style={{ marginTop: 6, maxHeight: 260, overflow: 'auto', fontSize: 10.5, lineHeight: 1.45, background: 'rgba(127,127,127,.08)', border: '1px solid var(--border)', borderRadius: 8, padding: 9, whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: 'var(--text)' }}>{r.prompt}</pre>}
+          </div>
+        ) : (
+          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)', lineHeight: 1.45, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{r.prompt || <em style={{ color: 'var(--text-muted)' }}>(empty)</em>}</div>
+        )}
+      </div>
+
+      {/* answer */}
+      <div style={{ margin: '8px 13px 12px', padding: '9px 12px', borderRadius: 10, background: r.ok ? 'rgba(127,127,127,.06)' : 'rgba(239,68,68,.07)', borderLeft: `3px solid ${r.ok ? f.color : '#ef4444'}` }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+          <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em', color: 'var(--text-muted)' }}>ANSWER</span>
+          {r.provider && chip('rgba(99,102,241,.1)', '#6366f1', r.provider === 'curated' ? 'Team-written answer' : providerLabel(r.provider), r.provider === 'curated' ? 'Fixed answer written by the SOURCE Water team; no AI call' : 'Model that answered')}
+        </div>
+        {!r.ok ? (
+          <div style={{ fontSize: 12.5, color: '#ef4444', fontWeight: 600 }}>The AI did not answer (all providers failed or timed out).</div>
+        ) : r.response ? (
+          <AIAnswer text={r.response}/>
+        ) : (
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic' }}>Answer not saved. Answers are only recorded for questions asked after this update.</div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function AITrackingPanel() {
   const [rows, setRows] = useState([])
   const [byTab, setByTab] = useState([])
+  const [counts, setCounts] = useState({ people: 0, auto: 0, failed: 0, answered: 0 })
   const [total, setTotal] = useState(0)
+  const [kind, setKind] = useState('people')
   const [source, setSource] = useState('')
   const [q, setQ] = useState('')
   const [loading, setLoading] = useState(true)
   const [offset, setOffset] = useState(0)
-  const LIMIT = 100
+  const LIMIT = 30
 
   const load = (reset = true) => {
     setLoading(true)
     const off = reset ? 0 : offset
     const params = new URLSearchParams({ limit: LIMIT, offset: off })
+    if (kind !== 'all') params.set('kind', kind)
     if (source) params.set('source', source)
     if (q.trim()) params.set('q', q.trim())
     api.get('/admin/ai-prompts?' + params.toString())
@@ -1832,81 +1947,92 @@ function AITrackingPanel() {
         setRows(reset ? p : rows.concat(p))
         setTotal(r.data?.total || 0)
         setByTab(r.data?.byTab || [])
+        if (r.data?.counts) setCounts(r.data.counts)
         setOffset(off + p.length)
       })
       .catch(() => {})
       .finally(() => setLoading(false))
   }
-  useEffect(() => { load(true) /* eslint-disable-next-line */ }, [source])
+  useEffect(() => { load(true) /* eslint-disable-next-line */ }, [kind, source])
 
-  const fmt = (d) => { try { return new Date(d).toLocaleString() } catch { return d } }
+  // Merge sources that share a display name (e.g. both Ask Water logs).
+  const featureCounts = Object.values(byTab.reduce((acc, b) => {
+    const f = featureOf(b.source)
+    acc[f.label] = acc[f.label] || { ...f, c: 0, sources: [] }
+    acc[f.label].c += Number(b.c); acc[f.label].sources.push(b.source)
+    return acc
+  }, {})).sort((x, y) => y.c - x.c)
+
+  const Stat = ({ n, label, color }) => (
+    <div style={{ flex: '1 1 130px', background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 14px' }}>
+      <div style={{ fontSize: 22, fontWeight: 800, color: color || 'var(--text)', lineHeight: 1.1 }}>{Number(n || 0).toLocaleString()}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{label}</div>
+    </div>
+  )
+  const tabBtn = (key, label, n) => (
+    <button key={key} onClick={() => { setKind(key); setSource('') }} style={{
+      fontSize: 12.5, fontWeight: 700, padding: '7px 14px', borderRadius: 9, cursor: 'pointer', border: 'none',
+      background: kind === key ? 'var(--card-bg)' : 'transparent', color: kind === key ? 'var(--text)' : 'var(--text-muted)',
+      boxShadow: kind === key ? '0 1px 3px rgba(0,0,0,.12)' : 'none',
+    }}>{label}{n != null && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>{Number(n).toLocaleString()}</span>}</button>
+  )
 
   return (
     <div>
-      {/* header + summary */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
         <h2 style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)', margin: 0 }}>AI Tracking</h2>
-        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{total.toLocaleString()} questions logged · admin-only</span>
+        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>admin-only</span>
         <button onClick={() => load(true)} style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: '#6366f1', background: 'rgba(99,102,241,.08)', border: '1px solid rgba(99,102,241,.2)', borderRadius: 8, padding: '5px 11px', cursor: 'pointer' }}>
-          <RefreshCw size={12}/> Refresh
+          <RefreshCw size={12} className={loading ? 'animate-spin' : ''}/> Refresh
         </button>
       </div>
-      <p style={{ fontSize: 11.5, color: 'var(--text-muted)', margin: '0 0 14px' }}>Every question users ask the AI, across all tabs. Logged after each answer is sent, so it never slows the assistant.</p>
+      <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 14px' }}>What people ask the AI and what it answered. Saved after each answer is sent, so logging never slows the assistant.</p>
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+        <Stat n={counts.people} label="Questions from people" color="#2563eb"/>
+        <Stat n={counts.auto} label="Auto parameter explainers" color="#7c3aed"/>
+        <Stat n={counts.answered} label="With the answer saved"/>
+        <Stat n={counts.failed} label="AI did not answer" color={counts.failed ? '#ef4444' : undefined}/>
+      </div>
 
       <AIStatusCheck/>
 
-      {/* by-tab breakdown */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-        {byTab.map(b => (
-          <div key={b.source || 'unknown'} style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 10, padding: '8px 13px' }}>
-            <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{Number(b.c).toLocaleString()}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{SOURCE_LABEL[b.source] || b.source || 'unknown'}</div>
-          </div>
-        ))}
+      <div style={{ display: 'inline-flex', gap: 2, padding: 3, borderRadius: 11, background: 'rgba(127,127,127,.1)', marginBottom: 10 }}>
+        {tabBtn('people', 'Questions from people', counts.people)}
+        {tabBtn('auto', 'Auto explainers', counts.auto)}
+        {tabBtn('all', 'Everything')}
       </div>
 
-      {/* filters */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-          {AI_SOURCES.map(s => (
-            <button key={s.key} onClick={() => setSource(s.key)} style={{
-              fontSize: 11.5, fontWeight: 600, padding: '5px 11px', borderRadius: 8, cursor: 'pointer',
-              background: source === s.key ? 'rgba(99,102,241,.14)' : 'var(--card-bg)',
-              color: source === s.key ? '#6366f1' : 'var(--text-muted)',
-              border: '1px solid ' + (source === s.key ? 'rgba(99,102,241,.3)' : 'var(--border)'),
-            }}>{s.label}</button>
-          ))}
-        </div>
-        <form onSubmit={e => { e.preventDefault(); load(true) }} style={{ position: 'relative', flex: 1, minWidth: 180 }}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+        {kind === 'people' && featureCounts.length > 1 && (
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+            <button onClick={() => setSource('')} style={{ fontSize: 11.5, fontWeight: 600, padding: '5px 11px', borderRadius: 999, cursor: 'pointer', background: !source ? 'rgba(99,102,241,.14)' : 'var(--card-bg)', color: !source ? '#6366f1' : 'var(--text-muted)', border: '1px solid ' + (!source ? 'rgba(99,102,241,.3)' : 'var(--border)') }}>All features</button>
+            {featureCounts.map(f => {
+              const on = f.sources.includes(source)
+              return (
+                <button key={f.label} onClick={() => setSource(f.sources[0])} title={f.sources.length > 1 ? 'Filters the largest log for this feature' : undefined} style={{ fontSize: 11.5, fontWeight: 600, padding: '5px 11px', borderRadius: 999, cursor: 'pointer', background: on ? f.color + '1f' : 'var(--card-bg)', color: on ? f.color : 'var(--text-muted)', border: '1px solid ' + (on ? f.color + '55' : 'var(--border)') }}>
+                  {f.label} <span style={{ opacity: .7 }}>{f.c}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+        <form onSubmit={e => { e.preventDefault(); load(true) }} style={{ position: 'relative', flex: 1, minWidth: 200 }}>
           <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}/>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search question text…"
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search questions, answers or sites… (Enter)"
             style={{ width: '100%', padding: '7px 9px 7px 28px', borderRadius: 8, fontSize: 12, background: 'var(--card-bg)', border: '1px solid var(--border)', color: 'var(--text)', boxSizing: 'border-box', outline: 'none' }}/>
         </form>
       </div>
 
-      {/* feed */}
       {loading && rows.length === 0 ? (
         <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)', fontSize: 12 }}><RefreshCw size={14} className="animate-spin"/> Loading…</div>
       ) : rows.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)', fontSize: 12 }}>No AI questions logged yet.</div>
+        <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)', fontSize: 12 }}>Nothing logged here yet.</div>
       ) : (
-        <div style={{ display: 'grid', gap: 6 }}>
-          {rows.map(r => (
-            <div key={r.id} style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderLeft: `3px solid ${r.ok ? '#10b981' : '#ef4444'}`, borderRadius: 9, padding: '9px 12px' }}>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4, fontSize: 10.5, color: 'var(--text-muted)' }}>
-                <span style={{ fontWeight: 700, color: '#6366f1' }}>{SOURCE_LABEL[r.source] || r.source || 'unknown'}</span>
-                <span>·</span>
-                <span>{r.display_name || r.username || (r.user_id ? 'user ' + r.user_id : 'anonymous')}</span>
-                {r.site && r.site !== 'global' && <><span>·</span><span>📍 {r.site}</span></>}
-                {r.provider && <><span>·</span><span>{r.provider}</span></>}
-                {!r.ok && <span style={{ color: '#ef4444', fontWeight: 700 }}>· failed</span>}
-                <span style={{ marginLeft: 'auto' }}>{fmt(r.created_at)}</span>
-              </div>
-              <div style={{ fontSize: 12.5, color: 'var(--text)', lineHeight: 1.45, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{r.prompt || <em style={{ color: 'var(--text-muted)' }}>(empty)</em>}</div>
-            </div>
-          ))}
+        <div style={{ display: 'grid', gap: 10 }}>
+          {rows.map(r => <AIEntry key={r.id} r={r}/>)}
           {rows.length < total && (
-            <button onClick={() => load(false)} disabled={loading} style={{ margin: '8px auto 0', display: 'block', fontSize: 12, fontWeight: 600, color: '#6366f1', background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '7px 16px', cursor: 'pointer' }}>
+            <button onClick={() => load(false)} disabled={loading} style={{ margin: '6px auto 0', display: 'block', fontSize: 12, fontWeight: 600, color: '#6366f1', background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '7px 16px', cursor: 'pointer' }}>
               {loading ? 'Loading…' : `Load more (${rows.length} of ${total.toLocaleString()})`}
             </button>
           )}

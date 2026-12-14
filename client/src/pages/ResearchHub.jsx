@@ -607,6 +607,7 @@ Be scientific but accessible. Use specific data where possible.`
       const { data } = await api.post('/ai/public-chat', {
         messages: [{ role: 'system', content: sys }, ...newMsgs],
         max_tokens: 600,
+        source: 'research-hub',
       })
       setAiMsgs(m => [...m, { role: 'assistant', content: data.reply || 'No response — please try again.' }])
     } catch {

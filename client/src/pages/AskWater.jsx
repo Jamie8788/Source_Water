@@ -13,6 +13,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Mic, MicOff, Send, Trash2, Volume2, VolumeX, Sparkles, Droplets } from 'lucide-react'
 import NibiMascotLive from '../components/NibiMascotLive'
 import api from '../utils/api'
+import MarkdownLite from '../components/MarkdownLite'
 import { speakAsNibi } from '../utils/voice'
 
 // ── Content ───────────────────────────────────────────────────────────────────
@@ -85,23 +86,13 @@ function matchCustomAnswer(text) {
   return null
 }
 
-// Ask Water is a general guide: it has NO access to any site's readings, so
-// it must never guess counts or values. Questions asking for site-specific
-// numbers get a straight answer pointing to the tools that read the real data
-// (Wet Lab loads every observation for a site; Dive into Data lists them).
-const SITE_DATA_RE = /\b(how many|number of|count of|total)\b[^?.!]{0,40}\b(readings?|observations?|samples?|measurements?|tests?|data ?points?|visits?)\b|\b(latest|last|recent|most recent|current|today'?s)\b[^?.!]{0,25}\b(readings?|results?|samples?|measurements?|values?|observations?)\b|\b(readings?|observations?|results?|measurements?)\b[^?.!]{0,20}\b(at|for|from|in) (this|that|the) (site|location|spot|creek|lake|river)\b/i
-const SITE_DATA_ANSWER = "I can't see the readings for individual sites, so I won't guess a number. For real figures, open [Wet Lab](/ai-lab), pick the site, and ask there: it loads every reading for that site and answers from the actual data. You can also browse each reading yourself in [Dive into Data](/explorer)."
-function matchSiteDataQuestion(text) {
-  return SITE_DATA_RE.test(text || '') ? SITE_DATA_ANSWER : null
-}
-
 // Strip emojis from AI-generated text before displaying/speaking
 function stripEmojis(s) {
   return (s || '')
     .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
     .replace(/[\u{2600}-\u{27BF}]/gu, '')
     .replace(/[\u{1F000}-\u{1F2FF}]/gu, '')
-    .replace(/\s{2,}/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')   // keep line breaks: answers use bullet lists
     .trim()
 }
 
@@ -191,8 +182,19 @@ function Bubble({ msg }) {
       style={{display:'flex',gap:10,flexDirection:isUser?'row-reverse':'row',alignItems:'flex-end'}}>
       {!isUser&&<div style={{width:32,height:32,borderRadius:'50%',flexShrink:0,background:'linear-gradient(135deg,#6366f1,#14b8a6)',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:900,fontSize:13,color:'#fff',boxShadow:'0 0 12px rgba(99,102,241,.4)'}}>W</div>}
       <div style={{maxWidth:'82%',padding:'11px 15px',borderRadius:isUser?'18px 18px 4px 18px':'18px 18px 18px 4px',background:isUser?'linear-gradient(135deg,#6366f1,#4338ca)':'rgba(255,255,255,.055)',border:isUser?'none':'1px solid rgba(255,255,255,.09)',backdropFilter:'blur(12px)',color:'rgba(255,255,255,.93)',fontSize:13.5,lineHeight:1.68,boxShadow:isUser?'0 4px 20px rgba(99,102,241,.35)':'0 2px 12px rgba(0,0,0,.25)'}}>
-        {renderRichText(msg.content)}
-        {msg.model&&msg.model!=='curated'&&<div style={{fontSize:10,marginTop:5,opacity:.28}}>via {msg.model.split('/').pop()}</div>}
+        {isUser||msg.model==='curated'||!msg.model ? renderRichText(msg.content) : <div className="ask-md"><MarkdownLite text={msg.content}/></div>}
+        {Array.isArray(msg.sources)&&msg.sources.length>0&&(
+          <div style={{marginTop:9,paddingTop:8,borderTop:'1px solid rgba(255,255,255,.08)',display:'flex',flexWrap:'wrap',gap:6,alignItems:'center'}}>
+            <span style={{fontSize:10.5,opacity:.55,fontWeight:700,letterSpacing:'.04em'}}>DATA FROM</span>
+            {msg.sources.map(src=>(
+              <Link key={src.id} to={`/ai-lab?site=${encodeURIComponent(src.id)}`} title="Open this site in Wet Lab"
+                style={{fontSize:11,padding:'3px 9px',borderRadius:999,background:'rgba(20,184,166,.14)',border:'1px solid rgba(20,184,166,.3)',color:'#5eead4',textDecoration:'none'}}>
+                {src.name}{src.observations!=null?` · ${src.observations} visits`:''}{src.last?` · last ${src.last}`:''}
+              </Link>
+            ))}
+          </div>
+        )}
+        {msg.model&&msg.model!=='curated'&&<div style={{fontSize:10,marginTop:5,opacity:.28}}>via {msg.model.replace(/ \(cached\)$/,'')}{msg.cached?' · cached':''}</div>}
       </div>
     </motion.div>
   )
@@ -316,13 +318,13 @@ export default function AskWater() {
     setMessages(hist)
 
     // Curated override — match the question against team-approved answers first
-    const curated = matchCustomAnswer(msg) || matchSiteDataQuestion(msg)
+    const curated = matchCustomAnswer(msg)
     if (curated) {
       setMessages(p=>[...p,{role:'assistant',content:curated,model:'curated'}])
       // Curated answers never call a model, so log the question separately —
       // otherwise these questions vanish from admin AI Tracking entirely.
       // Fire-and-forget: it must not delay the reply.
-      api.post('/ai/log',{prompt:msg,source:'ask-water-public',provider:'curated'}).catch(()=>{})
+      api.post('/ai/log',{prompt:msg,source:'ask-water-public',provider:'curated',response:curated}).catch(()=>{})
       if (voiceRef.current) speakText(curated)
       else setStatus('idle')
       return
@@ -330,14 +332,13 @@ export default function AskWater() {
 
     setStatus('thinking')
     try {
-      const {data}=await api.post('/ai/public-chat',{
-        messages:[
-          {role:'system',content:"You are Water, a cheerful water-drop character and water quality guide for SOURCE Water — a platform managed by NORDIK Institute that covers lower Lake Superior, the St. Marys River, and the North Channel of Lake Huron. Answer in 2 to 4 friendly sentences. Do not use markdown, asterisks, or emojis of any kind. Never provide drinking water safety indicators, potability assessments, or drinking-water compliance advice — drinking water is strictly regulated and outside the scope of this platform; if asked, politely redirect to local public health authorities. Be warm, speak simply, and encourage curiosity. If a user asks who made you, say the SOURCE Water team at NORDIK Institute. Remind users you are still learning and may make mistakes. You do NOT have access to any monitoring site's readings, counts, dates or results: never guess or invent them, and never point people to field crews, portals or databases you don't know exist. If someone wants numbers for a specific site, tell them to open Wet Lab, pick the site and ask there, because it answers from that site's real readings."},
-          ...hist.slice(-10).map(m=>({role:m.role,content:m.content})),
-        ]
+      // Server owns the prompt and looks up real Water Rangers readings when
+      // the question names a site or area (see server/routes/ai.js /ask).
+      const {data}=await api.post('/ai/ask',{
+        messages: hist.slice(-10).filter(m=>m.role==='user'||m.role==='assistant').map(m=>({role:m.role,content:m.content})),
       })
       const reply=stripEmojis(data.reply?.trim()||"Hmm, I had a brain bubble! Try again?")
-      setMessages(p=>[...p,{role:'assistant',content:reply,model:data.model}])
+      setMessages(p=>[...p,{role:'assistant',content:reply,model:data.model,sources:data.sources,cached:data.cached}])
       if (voiceRef.current) {
         speakText(reply)
       } else {

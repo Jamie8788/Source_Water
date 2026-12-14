@@ -1,0 +1,432 @@
+{
+ "_note": "GENERATED from client/src/utils/wrParameters.js (Water Rangers supported-parameters page). Do not hand-edit; regenerate if that file changes.",
+ "source": "https://data.waterrangers.com/supported-parameters",
+ "parameters": {
+  "ph": {
+   "label": "pH",
+   "unit": "",
+   "aliases": [
+    "ph",
+    "p_h"
+   ],
+   "qaSafe": {
+    "min": 5,
+    "max": 10
+   },
+   "qaExtreme": {
+    "min": 2,
+    "max": 12
+   },
+   "bands": null
+  },
+  "alkalinity": {
+   "label": "Alkalinity",
+   "unit": "mg/L",
+   "aliases": [
+    "alkalinity"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": [
+    {
+     "range": "≤ 10 mg/L",
+     "label": "Very Low"
+    },
+    {
+     "range": "11 – 50 mg/L",
+     "label": "Low"
+    },
+    {
+     "range": "51 – 150 mg/L",
+     "label": "Moderate"
+    },
+    {
+     "range": "151 – 300 mg/L",
+     "label": "High"
+    },
+    {
+     "range": "> 300 mg/L",
+     "label": "Very High"
+    }
+   ]
+  },
+  "ammonia": {
+   "label": "Ammonia",
+   "unit": "mg/L",
+   "aliases": [
+    "ammonia"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "ammonia_nitrogen": {
+   "label": "Ammonia-nitrogen",
+   "unit": "mg/L",
+   "aliases": [
+    "ammonia_nitrogen",
+    "ammonia-nitrogen"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "bod": {
+   "label": "Biochemical oxygen demand (BOD)",
+   "unit": "ppm",
+   "aliases": [
+    "bod",
+    "biochemical_oxygen_demand"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "calcium": {
+   "label": "Calcium",
+   "unit": "mg/L",
+   "aliases": [
+    "calcium"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "chloride": {
+   "label": "Chloride",
+   "unit": "mg/L",
+   "aliases": [
+    "chloride"
+   ],
+   "qaSafe": {
+    "min": 12,
+    "max": 1500
+   },
+   "qaExtreme": {
+    "min": 0,
+    "max": 3000
+   },
+   "bands": null
+  },
+  "chlorine": {
+   "label": "Chlorine",
+   "unit": "ppm",
+   "aliases": [
+    "chlorine"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "chlorophyll_a": {
+   "label": "Chlorophyll-A",
+   "unit": "µg/L",
+   "aliases": [
+    "chlorophyll_a",
+    "chlorophyll-a",
+    "chlorophyll a",
+    "chla"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "conductivity": {
+   "label": "Conductivity",
+   "unit": "µS/cm",
+   "aliases": [
+    "conductivity",
+    "specific_conductance",
+    "ec"
+   ],
+   "qaSafe": {
+    "min": 10,
+    "max": 5000
+   },
+   "qaExtreme": {
+    "min": 2,
+    "max": 25000
+   },
+   "bands": null
+  },
+  "doc": {
+   "label": "Dissolved organic carbon",
+   "unit": "mg/L",
+   "aliases": [
+    "doc",
+    "dissolved_organic_carbon"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "hardness": {
+   "label": "Hardness",
+   "unit": "mg/L",
+   "aliases": [
+    "hardness"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "nitrate": {
+   "label": "Nitrate",
+   "unit": "mg/L",
+   "aliases": [
+    "nitrate",
+    "nitrates",
+    "no3"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "nitrate_nitrogen": {
+   "label": "Nitrate-nitrogen",
+   "unit": "mg/L",
+   "aliases": [
+    "nitrate_nitrogen",
+    "nitrate-nitrogen",
+    "no3-n"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "nitrite": {
+   "label": "Nitrite",
+   "unit": "mg/L",
+   "aliases": [
+    "nitrite",
+    "nitrites",
+    "no2"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "nitrite_nitrogen": {
+   "label": "Nitrite-nitrogen",
+   "unit": "mg/L",
+   "aliases": [
+    "nitrite_nitrogen",
+    "nitrite-nitrogen",
+    "no2-n"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "oxygen": {
+   "label": "Dissolved oxygen",
+   "unit": "mg/L",
+   "aliases": [
+    "oxygen",
+    "dissolved_oxygen",
+    "do"
+   ],
+   "qaSafe": {
+    "min": 3,
+    "max": 12
+   },
+   "qaExtreme": {
+    "min": 1,
+    "max": 14.99
+   },
+   "bands": null
+  },
+  "phosphate": {
+   "label": "Phosphate",
+   "unit": "mg/L",
+   "aliases": [
+    "phosphate",
+    "phosphates",
+    "po4"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "total_phosphorus": {
+   "label": "Total phosphorus",
+   "unit": "ppb",
+   "aliases": [
+    "total_phosphorus",
+    "tp"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "salinity": {
+   "label": "Salinity",
+   "unit": "ppth",
+   "aliases": [
+    "salinity"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "tds": {
+   "label": "Total dissolved solids (TDS)",
+   "unit": "ppm",
+   "aliases": [
+    "tds",
+    "total_dissolved_solids"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "tss": {
+   "label": "Total suspended solids (TSS)",
+   "unit": "mg/L",
+   "aliases": [
+    "tss",
+    "total_suspended_solids"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "turbidity": {
+   "label": "Turbidity",
+   "unit": "NTU",
+   "aliases": [
+    "turbidity",
+    "ntu"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "water_temperature": {
+   "label": "Water temperature",
+   "unit": "°C",
+   "aliases": [
+    "water_temperature",
+    "water_temp",
+    "temperature",
+    "temp"
+   ],
+   "qaSafe": {
+    "min": 0,
+    "max": 35
+   },
+   "qaExtreme": {
+    "min": -5,
+    "max": 40
+   },
+   "bands": null
+  },
+  "air_temperature": {
+   "label": "Air temperature",
+   "unit": "°C",
+   "aliases": [
+    "air_temperature",
+    "air_temp"
+   ],
+   "qaSafe": {
+    "min": -30,
+    "max": 45
+   },
+   "qaExtreme": {
+    "min": -45,
+    "max": 55
+   },
+   "bands": null
+  },
+  "flow": {
+   "label": "Flow",
+   "unit": "m³/sec",
+   "aliases": [
+    "flow",
+    "water_flow",
+    "discharge"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "secchi_depth": {
+   "label": "Secchi depth (clarity)",
+   "unit": "m",
+   "aliases": [
+    "secchi_depth",
+    "secchi"
+   ],
+   "qaSafe": {
+    "min": 0.1,
+    "max": 20
+   },
+   "qaExtreme": {
+    "min": 0,
+    "max": 50
+   },
+   "bands": null
+  },
+  "water_depth": {
+   "label": "Water depth",
+   "unit": "m",
+   "aliases": [
+    "water_depth",
+    "depth"
+   ],
+   "qaSafe": {
+    "min": 0.1,
+    "max": 20
+   },
+   "qaExtreme": {
+    "min": 0,
+    "max": 99
+   },
+   "bands": null
+  },
+  "river_stage": {
+   "label": "River stage",
+   "unit": "m",
+   "aliases": [
+    "river_stage",
+    "stage"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "e_coli": {
+   "label": "E. coli",
+   "unit": "CFU/100 mL",
+   "aliases": [
+    "e_coli",
+    "ecoli",
+    "e. coli"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "enterococci": {
+   "label": "Enterococci",
+   "unit": "CFU/100 mL",
+   "aliases": [
+    "enterococci"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  },
+  "total_coliform": {
+   "label": "Total coliform",
+   "unit": "CFU/100 mL",
+   "aliases": [
+    "total_coliform",
+    "total_coliforms"
+   ],
+   "qaSafe": null,
+   "qaExtreme": null,
+   "bands": null
+  }
+ }
+}
