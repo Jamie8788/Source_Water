@@ -16,7 +16,7 @@ const AI_TTL = 24 * 60 * 60 * 1000
 const aiMemCache = new Map()
 // Bump when the explainer PROMPT changes so users stop getting the old
 // (blander) cached text and regenerate against the new insight-led prompt.
-const AI_PROMPT_VER = 'v4-interpret'
+const AI_PROMPT_VER = 'v5-honest-bands' // bump: old cached explainers had CCME/unit mistakes
 function aiCacheKey(siteId, paramKey, series) {
   const last = series.length ? series[series.length - 1].value : ''
   return `ddai:${AI_PROMPT_VER}:${siteId || 'site'}:${paramKey}:${series.length}:${last}`
@@ -205,13 +205,25 @@ export default function ParameterDeepDive({ paramKey, observations, onClose, sit
     const dated = series
       .filter(s => s.at && Number.isFinite(new Date(s.at).getTime()))
       .map(s => ({ t: new Date(s.at).getTime(), v: s.value, m: new Date(s.at).getMonth() }))
+    // One point per calendar day (same-day repeats averaged): three readings
+    // taken on one afternoon must not count as a "trend over time".
+    const byDay = new Map()
+    for (const d of dated) {
+      const k = new Date(d.t).toISOString().slice(0, 10)
+      const e = byDay.get(k) || { t: d.t, sum: 0, n: 0 }
+      e.sum += d.v; e.n++; byDay.set(k, e)
+    }
+    const daily = [...byDay.values()].map(e => ({ t: e.t, v: e.sum / e.n })).sort((a, b) => a.t - b.t)
+    out.distinctDays = daily.length
+    const spanDaysAll = daily.length > 1 ? (daily[daily.length - 1].t - daily[0].t) / 86400000 : 0
 
     // Least-squares linear trend over time + Pearson r so we only claim a
-    // trend when the points actually line up.
-    if (dated.length >= 4) {
-      const t0 = dated[0].t
-      const xs = dated.map(d => (d.t - t0) / 86400000) // days since first sample
-      const ys = dated.map(d => d.v)
+    // trend when the points actually line up. Needs ≥4 separate days over
+    // ≥60 days.
+    if (daily.length >= 4 && spanDaysAll >= 60) {
+      const t0 = daily[0].t
+      const xs = daily.map(d => (d.t - t0) / 86400000) // days since first sample
+      const ys = daily.map(d => d.v)
       const mx = xs.reduce((a, b) => a + b, 0) / xs.length
       const my = ys.reduce((a, b) => a + b, 0) / ys.length
       let sxy = 0, sxx = 0, syy = 0
@@ -296,12 +308,27 @@ export default function ParameterDeepDive({ paramKey, observations, onClose, sit
       d: s.at ? new Date(s.at).toISOString().slice(0, 10) : null,
     }))
     const paramLabel = meta?.label || (paramKey || '').replace(/_/g, ' ')
-    const unitLabel = meta?.unit || ''
+    // Real unit: our scale's unit, else the unit Water Rangers sent with the
+    // readings (codes like deg_c → °C), else WR's published unit.
+    const UNIT_CODES = { std_units: '', deg_c: ' °C', us_cm: ' µS/cm', mg_l: ' mg/L', ug_l: ' µg/L', ppm: ' ppm', ppth: ' ppth', ntu: ' NTU', m: ' m', cm: ' cm', percent: ' %', cfu_100ml: ' CFU/100 mL', mpn_100ml: ' MPN/100 mL' }
+    const rawUnit = series.find(s => s.unit)?.unit
+    const wrRef = getWRParameter(paramKey || paramLabel)
+    const unitLabel = meta?.unit
+      || (rawUnit ? (Object.prototype.hasOwnProperty.call(UNIT_CODES, String(rawUnit).toLowerCase()) ? UNIT_CODES[String(rawUnit).toLowerCase()] : ' ' + rawUnit) : '')
+      || (wrRef?.unit ? ' ' + wrRef.unit : '')
+    // Where this page's colour bands come from. Only pH (and, loosely, DO)
+    // map to a CCME aquatic-life guideline; the other scales are general
+    // ecological reference bands and must not be called CCME.
+    const BAND_SOURCE = {
+      ph: 'CCME freshwater aquatic-life guideline range 6.5–9.0',
+      dissolved_oxygen: 'informed by CCME dissolved-oxygen guidance for aquatic life (about 5.5–9.5 mg/L minimums depending on species/life stage)',
+    }
+    const bandSource = BAND_SOURCE[paramKey] || 'general ecological reference bands used on this page (not an official guideline)'
 
     // Pull the Water Rangers reference for this parameter so the AI can cite
     // it instead of guessing. If WR publishes nothing, we tell the AI that
     // explicitly and forbid it from inventing a "safe range".
-    const wr = getWRParameter(paramKey || paramLabel)
+    const wr = wrRef
     const wrSafe = wr ? formatQaRange(wr.qaSafe, wr.unit) : null
     const wrExtreme = wr ? formatQaRange(wr.qaExtreme, wr.unit) : null
     const wrEquipmentLine = wr?.equipment?.length
@@ -326,7 +353,7 @@ export default function ParameterDeepDive({ paramKey, observations, onClose, sit
     const sys = [
       `You are a freshwater scientist giving a genuinely useful, specific read on ONE parameter at ONE monitoring site for community scientists. Teach what is happening — never hedge into a useless "not enough data to say anything".`,
       `Lead with the single most notable, non-obvious thing about THIS site, using the SITE SIGNALS and the reading in context. Even with one reading, interpret THAT value: is it typical, high, low, or physically implausible for this parameter, and what does that level mean for fish, insects and plants.`,
-      `You MAY explain the science: what the parameter is, the range normally seen in healthy surface water, and what this site's value implies for aquatic life. You MAY reference the CCME aquatic-life guideline bands shown on this same page (that IS the coloured safety scale) and the Water Rangers reference below. Frame everything as ecological/aquatic-life science — a description of conditions, never a safety verdict or a pass/fail.`,
+      `You MAY explain the science: what the parameter is, the range normally seen in healthy surface water, and what this site's value implies for aquatic life. You MAY reference this page's colour bands, but describe them exactly as BAND SOURCE says (only call something a CCME guideline if BAND SOURCE says CCME), and the Water Rangers reference below (their automatic-QA ranges are data-quality checks, not health limits). Frame everything as ecological/aquatic-life science — a description of conditions, never a safety verdict or a pass/fail.`,
       `IMPLAUSIBLE-VALUE CATCH (high value-add): if a reading is far outside what is physically possible for this parameter in freshwater — e.g. dissolved oxygen well above ~15 mg/L, pH outside 0–14, a negative concentration — say so plainly and name the likely cause (often a data-entry slip or a units mix-up, such as a percent-saturation value logged as mg/L). Flagging this is exactly the insight the user wants.`,
       `Every number you state about the SITE must come from the stats, signals, or readings below — never invent site readings or round them into new figures. General scientific context (typical healthy ranges) is fine and encouraged, clearly framed as general, not as this site's data.`,
       `If Water Rangers publishes no numeric band for this parameter, say so once — but still give a real scientific interpretation; do not stop at "no range exists".`,
@@ -338,7 +365,7 @@ export default function ParameterDeepDive({ paramKey, observations, onClose, sit
       `### What this is`,
       `<1-2 plain sentences: what the parameter measures, and the range normally seen in healthy freshwater, so the reader can judge the number>`,
       `### What's happening here`,
-      `<2-4 sentences interpreting THIS site's actual numbers: where the value sits versus typical/expected and versus the CCME band shown, the trend/records/seasonality if any, and any implausible-value flag. Be concrete — this is the section that must not feel empty.>`,
+      `<2-4 sentences interpreting THIS site's actual numbers: where the value sits versus typical/expected and versus the band shown, the trend/records/seasonality if any, and any implausible-value flag. Be concrete — this is the section that must not feel empty.>`,
       `### What to watch next`,
       `<1-2 sentences: what a volunteer should record or look for, or a likely driver (season, watershed, runoff, sampling cadence, a suspected data error to re-check)>`,
       `Emit the HEADLINE line and all three ### headings verbatim. No extra headings, no preamble before HEADLINE.`,
@@ -357,8 +384,12 @@ export default function ParameterDeepDive({ paramKey, observations, onClose, sit
       if (signals.constant) sigParts.push(`every one of the ${signals.n} readings here is identical (${fmt(latest?.value)}${unitLabel}) — the water chemistry is extremely steady`)
       else if (signals.latestIsMax) sigParts.push(`the latest reading is the HIGHEST of all ${signals.n} recorded here`)
       else if (signals.latestIsMin) sigParts.push(`the latest reading is the LOWEST of all ${signals.n} recorded here`)
-      else if (signals.latestPct != null) sigParts.push(`the latest reading sits above ${signals.latestPct}% of this site's past readings`)
-      if (signals.trend && signals.trend.strong) sigParts.push(`clear ${signals.trend.dir} trend over time (~${fmt(signals.trend.perYear)}${unitLabel}/yr, Pearson r=${signals.trend.r.toFixed(2)} over ${signals.n} samples)`)
+      else if (signals.latestPct != null) sigParts.push(
+        signals.latestPct <= 25 ? `the latest reading is on the low side for this site (only ${signals.latestPct}% of past readings were lower)`
+        : signals.latestPct >= 75 ? `the latest reading is on the high side for this site (higher than ${signals.latestPct}% of past readings)`
+        : `the latest reading is mid-range for this site (${signals.latestPct}% of past readings were lower)`)
+      if (signals.trend && signals.trend.strong) sigParts.push(`clear ${signals.trend.dir} trend over time (~${fmt(signals.trend.perYear)}${unitLabel}/yr, Pearson r=${signals.trend.r.toFixed(2)} over ${signals.distinctDays} separate days)`)
+      else if (!signals.trend && signals.n >= 4 && !signals.constant) sigParts.push(`no trend can be judged: only ${signals.distinctDays} separate sampling day(s) over a short period`)
       else if (signals.trend && !signals.constant) sigParts.push(`no strong linear trend (r=${signals.trend.r.toFixed(2)})`)
       if (signals.shift && signals.shift.deltaPct != null && Math.abs(signals.shift.deltaPct) >= 15)
         sigParts.push(`recent samples average ${fmt(signals.shift.recent)}${unitLabel} vs ${fmt(signals.shift.early)}${unitLabel} early on (${signals.shift.deltaPct > 0 ? '+' : ''}${signals.shift.deltaPct.toFixed(0)}%)`)
@@ -370,7 +401,7 @@ export default function ParameterDeepDive({ paramKey, observations, onClose, sit
       }
       if (signals.bands) {
         const parts = Object.entries(signals.bands).map(([t, c]) => `${c} ${t}`).join(', ')
-        if (parts) sigParts.push(`CCME-band history: ${parts}`)
+        if (parts) sigParts.push(`colour-band history on this page: ${parts}`)
       }
     }
     const signalsLine = sigParts.length ? sigParts.join('; ') : 'no strong patterns detected yet (too few readings)'
@@ -379,7 +410,7 @@ export default function ParameterDeepDive({ paramKey, observations, onClose, sit
     // 2-reading site gets an honest one-line-per-section note and a rich site
     // gets a real read — but both stay structured and scannable.
     const depth = stats.n <= 2
-      ? `DATA IS SPARSE (only ${stats.n} reading${stats.n === 1 ? '' : 's'}), so no trend is possible — note that in one short phrase, then MOVE ON. Spend "What's happening here" interpreting the single value itself: where it sits versus the typical/expected range and the CCME band shown, whether it is high, low, or physically implausible, and what that level means for aquatic life. ~110 words total. Do NOT let any section feel empty.`
+      ? `DATA IS SPARSE (only ${stats.n} reading${stats.n === 1 ? '' : 's'}), so no trend is possible — note that in one short phrase, then MOVE ON. Spend "What's happening here" interpreting the single value itself: where it sits versus the typical/expected range and the band shown, whether it is high, low, or physically implausible, and what that level means for aquatic life. ~110 words total. Do NOT let any section feel empty.`
       : stats.n <= 5
         ? `DATA IS LIMITED (${stats.n} readings). About 110 words total. Lead the HEADLINE with the strongest signal but note the pattern is still preliminary, and still interpret where the values sit versus typical/expected.`
         : `DATA IS RICH (${stats.n} readings). Give a genuine read — about 160 words total. The HEADLINE must name the single most striking site-specific finding drawn from SITE SIGNALS, and interpret it against typical/expected conditions.`
@@ -388,10 +419,24 @@ export default function ParameterDeepDive({ paramKey, observations, onClose, sit
     // shown on this page) and an implausibility flag, so the AI can interpret
     // instead of only reciting "not enough data".
     const bandLine = (meta && cls)
-      ? `On this page's CCME aquatic-life colour scale, the latest reading (${latest?.value}${unitLabel}) falls in the "${cls.label}" band.`
+      ? `On this page's colour scale, the latest reading (${latest?.value}${unitLabel}) falls in the "${cls.label}" band. BAND SOURCE: ${bandSource}.`
       : ''
     let plausLine = ''
-    if (meta && Number.isFinite(latest?.value)) {
+    // Physical limits first (independent of our colour scales): these values
+    // can't be real and are almost always a unit mix-up or typo.
+    const key = String(wrRef?.key || paramKey || '').toLowerCase()
+    const uLow = String(unitLabel).toLowerCase()
+    const v = latest?.value
+    if (Number.isFinite(v) && (key === 'oxygen' || paramKey === 'dissolved_oxygen') && /mg|ppm/.test(uLow) && v > 20)
+      plausLine = `PLAUSIBILITY: ${v}${unitLabel} dissolved oxygen is physically implausible in open water (saturation is about 8–15 mg/L). It is very likely a % saturation value entered as mg/L. Say this clearly; do NOT describe it as healthy or "OK".`
+    else if (Number.isFinite(v) && key === 'ph' && (v < 0 || v > 14))
+      plausLine = `PLAUSIBILITY: pH must be between 0 and 14, so ${v} is a data error.`
+    else if (Number.isFinite(v) && v < 0 && !/temp/.test(key))
+      plausLine = `PLAUSIBILITY: a negative value is impossible for this measurement — a data error.`
+    const zeroCount = series.filter(s => s.value === 0).length
+    if (!plausLine && zeroCount && /hardness|alkalin|nitrat|nitrit|phosph|chlorine|e_coli|coli|ammonia|chlorophyll|turbid/.test(key))
+      plausLine = `NOTE: ${zeroCount} of ${series.length} reading(s) are exactly 0. With test strips and colour kits, 0 usually means "below the lowest mark on the test", not a true absence; say that rather than treating 0 as a measured value.`
+    if (!plausLine && meta && Number.isFinite(latest?.value)) {
       const realMax = Math.max(...meta.ranges.map(r => r.max).filter(m => m < 9999))
       const realMin = Math.min(...meta.ranges.map(r => r.min))
       if (Number.isFinite(realMax) && latest.value > realMax * 2)
@@ -400,7 +445,7 @@ export default function ParameterDeepDive({ paramKey, observations, onClose, sit
         plausLine = `PLAUSIBILITY: ${latest.value}${unitLabel} sits below the expected floor (${realMin}${unitLabel}) for this parameter — flag it as a possible data error.`
     }
 
-    const userMsg = `Parameter: ${paramLabel} (${unitLabel || 'no unit'})
+    const userMsg = `Parameter: ${paramLabel} (${unitLabel.trim() || (key === 'ph' ? 'pH units' : 'unit not recorded')})
 Site: ${siteName || 'this monitoring site'}${siteId ? ` (id ${siteId})` : ''}
 Site stats: ${statsLine}
 SITE SIGNALS (pre-computed from the real readings — use these to lead; do not recompute): ${signalsLine}
@@ -420,6 +465,8 @@ Ground every SITE number in the stats/signals/readings above; general typical-ra
         { role: 'user', content: userMsg },
       ],
       max_tokens: 700,
+      source: 'param-explainer',
+      label: `${paramLabel} · ${siteName || 'site'}`,
     }, { signal: ctl.signal })
       .then((r) => {
         if (cancelled) return

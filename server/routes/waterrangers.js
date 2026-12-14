@@ -8,6 +8,10 @@ const rateLimit = require('express-rate-limit')
 const db = require('../db/connection')
 const { requireAuth, requireAdmin } = require('../middleware/auth')
 const { logAiPrompt } = require('../utils/aiLog')
+const llm = require('../utils/llm')
+const { buildSiteBrief } = require('../utils/wrSiteBrief')
+const { makeCache, clampMessages, usageToday, reserve: reserveGlobal } = require('../utils/aiGuard')
+const WR_PARAMS = require('../data/wrParameters.json').parameters
 const { loadSnapshot, saveSnapshot } = require('../utils/wrSnapshot')
 
 const WR_BASE = 'https://data.waterrangers.com'
@@ -702,191 +706,94 @@ router.get('/poi', async (req, res) => {
 const GEMINI_KEY = process.env.GEMINI_API_KEY
 const GROQ_KEY = process.env.GROQ_API_KEY
 
-// WHO thresholds for anomaly detection
-const WHO = {
-  ph: { min: 6.5, max: 8.5, label: 'pH' },
-  oxygen: { min: 6, max: 20, label: 'Dissolved Oxygen (mg/L)' },
-  conductivity: { min: 0, max: 1500, label: 'Conductivity (µS/cm)' },
-  hardness: { min: 0, max: 500, label: 'Hardness (ppm)' },
-  alkalinity: { min: 20, max: 200, label: 'Alkalinity (ppm)' },
-  chlorine: { min: 0, max: 5, label: 'Chlorine (mg/L)' },
-  phosphates: { min: 0, max: 0.1, label: 'Phosphates (mg/L)' },
-  water_temperature: { min: 0, max: 30, label: 'Water Temp (°C)' },
-}
-
+// Global-mode summary across recent observations from all sites. Flags use
+// Water Rangers' OWN automatic-QA ranges (data/wrParameters.json) — the old
+// table here was labelled "WHO" but mixed drinking-water and made-up bands.
 function analyzeObservations(observations) {
   const anomalies = []
   const paramStats = {}
   const qaCounts = {}
-
   for (const obs of observations) {
     qaCounts[obs.checked] = (qaCounts[obs.checked] || 0) + 1
     for (const r of (obs.readings || [])) {
       const val = parseFloat(r.value)
-      if (isNaN(val) || !r.unit || r.unit === 'nil') continue
+      if (r.qualitative || isNaN(val) || !r.unit || r.unit === 'nil') continue
       const param = r.parameter
       if (!paramStats[param]) paramStats[param] = { values: [], unit: r.unit }
       paramStats[param].values.push(val)
-
-      const thresh = Object.entries(WHO).find(([k]) => param.includes(k))
-      if (thresh) {
-        const [, t] = thresh
-        if (val < t.min || val > t.max) {
-          anomalies.push({ param, value: val, unit: r.unit, threshold: `${t.min}-${t.max}`, date: obs.observed_at })
-        }
+      const qa = WR_PARAMS[param]?.qaSafe
+      if (qa && ((qa.min != null && val < qa.min) || (qa.max != null && val > qa.max))) {
+        anomalies.push({ param, value: val, unit: r.unit, threshold: `WR usual range ${qa.min ?? ''}–${qa.max ?? ''}`, date: String(obs.observed_at || '').slice(0, 10) })
       }
     }
   }
-
   const trends = Object.entries(paramStats).map(([param, { values, unit }]) => {
     const mean = values.reduce((s, v) => s + v, 0) / values.length
-    const min = Math.min(...values)
-    const max = Math.max(...values)
-    return { param, mean: +mean.toFixed(3), min: +min.toFixed(3), max: +max.toFixed(3), count: values.length, unit }
+    return { param, mean: +mean.toFixed(3), min: +Math.min(...values).toFixed(3), max: +Math.max(...values).toFixed(3), count: values.length, unit }
   }).sort((a, b) => b.count - a.count)
-
   return { anomalies, trends, qaCounts, totalReadings: Object.values(paramStats).reduce((s, p) => s + p.values.length, 0) }
 }
 
-async function callGemini(prompt) {
-  if (!GEMINI_KEY) throw new Error('GEMINI_API_KEY not set')
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-  })
-  if (!res.ok) throw new Error(`Gemini ${res.status}`)
-  const data = await res.json()
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || 'No response'
+// All providers now live in utils/llm.js (shared with Ask Water etc.).
+// messages = [system, ...history, user]
+async function askLLM(messages) {
+  const r = await llm.chat(messages, { maxTokens: 1400, temperature: 0.25, timeoutMs: 28000 })
+  return { text: r.text, provider: r.model }
 }
 
-async function callGroq(messages) {
-  if (!GROQ_KEY) throw new Error('GROQ_API_KEY not set')
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_KEY}` },
-    // Groq retired the llama-3.x chat models; this account's live model list
-    // (see /api/wr/ai-health) offers openai/gpt-oss-120b as the strongest free
-    // general chat model. Override with GROQ_MODEL if the roster changes again.
-    body: JSON.stringify({ model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', messages, max_tokens: 2048, temperature: 0.3 }),
-  })
-  if (!res.ok) throw new Error(`Groq ${res.status}`)
-  const data = await res.json()
-  return data.choices?.[0]?.message?.content || 'No response'
+// ── Helpers the Ask Water route uses to answer site questions from real data ──
+// Locations come from the once-a-day cache (no WR calls); observations for a
+// site are cached 30 min so popular sites don't hit Water Rangers repeatedly.
+const siteObsCache = makeCache(600, 30 * 60 * 1000)
+async function getLocationsForAI() {
+  await hydrateLocations()
+  const has = allLocationsCache.data && allLocationsCache.data.length > 0
+  if (!has) { refreshLocations(); return [] }          // never make a chat wait for the full walk
+  if (Date.now() - allLocationsCache.ts > ALL_LOC_TTL) refreshLocations()
+  return allLocationsCache.data
 }
-
-// ── Anthropic (Claude) — enable later with ANTHROPIC_API_KEY + AI_PROVIDER=anthropic ──
-async function callAnthropic(messages) {
-  const key = process.env.ANTHROPIC_API_KEY
-  if (!key) throw new Error('ANTHROPIC_API_KEY not set')
-  const system = messages.find(m => m.role === 'system')?.content || ''
-  const chat = messages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: m.content }))
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-latest', max_tokens: 1200, system, messages: chat }),
-  })
-  if (!res.ok) throw new Error(`Anthropic ${res.status}`)
-  const data = await res.json()
-  return data.content?.[0]?.text || 'No response'
-}
-
-// ── OpenAI — enable later with OPENAI_API_KEY + AI_PROVIDER=openai ──
-async function callOpenAI(messages) {
-  const key = process.env.OPENAI_API_KEY
-  if (!key) throw new Error('OPENAI_API_KEY not set')
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
-    body: JSON.stringify({ model: process.env.OPENAI_MODEL || 'gpt-4o-mini', max_tokens: 1200, temperature: 0.3, messages }),
-  })
-  if (!res.ok) throw new Error(`OpenAI ${res.status}`)
-  const data = await res.json()
-  return data.choices?.[0]?.message?.content || 'No response'
-}
-
-// ── xAI (Grok) — your key (starts with xai-). Set XAI_API_KEY + AI_PROVIDER=xai.
-//    xAI's API is OpenAI-compatible, so the same message shape works. ──
-async function callXAI(messages) {
-  const key = process.env.XAI_API_KEY
-  if (!key) throw new Error('XAI_API_KEY not set')
-  const res = await fetch('https://api.x.ai/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
-    body: JSON.stringify({ model: process.env.XAI_MODEL || 'grok-2-latest', max_tokens: 1200, temperature: 0.3, messages }),
-  })
-  if (!res.ok) throw new Error(`xAI ${res.status}`)
-  const data = await res.json()
-  return data.choices?.[0]?.message?.content || 'No response'
-}
-
-// ── Pollinations — FREE, no key, no credits. The permanent safety net so the
-//    assistant is NEVER fully down and NEVER burns paid credits at 500 users. ──
-async function callPollinationsFree(messages) {
-  const res = await fetch('https://text.pollinations.ai/openai', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: 'openai', messages, max_tokens: 1024, temperature: 0.4 }),
-  })
-  if (!res.ok) throw new Error(`Pollinations ${res.status}`)
-  const data = await res.json()
-  return data.choices?.[0]?.message?.content || 'No response'
-}
-
-// ── Universal provider adapter — flip AI_PROVIDER to switch, no code change.
-//    Values: 'auto' (default), 'anthropic', 'openai', 'xai', 'groq', 'gemini'.
-//    KEY-AWARE: providers with no key configured are skipped, so we never
-//    waste a call (or an error) on a provider that can't possibly answer.
-//    Whatever key you paste in Render just starts working — no AI_PROVIDER
-//    needed. 'auto' tries the FREE tiers first (Groq → Gemini) to protect
-//    paid credits at 500 users, with Grok/Claude/OpenAI as premium backups.
-async function askLLM(systemPrompt, question) {
-  const provider = (process.env.AI_PROVIDER || 'auto').toLowerCase()
-  const messages = [{ role: 'system', content: systemPrompt }, { role: 'user', content: question }]
-
-  // Which providers actually have a key right now.
-  const has = {
-    groq: !!GROQ_KEY,
-    gemini: !!GEMINI_KEY,
-    xai: !!process.env.XAI_API_KEY,
-    anthropic: !!process.env.ANTHROPIC_API_KEY,
-    openai: !!process.env.OPENAI_API_KEY,
+async function getSiteObservations(locationId) {
+  const hit = siteObsCache.get(locationId)
+  if (hit) return hit
+  const all = []
+  for (let page = 1; page <= 3; page++) {               // up to 300 visits per site
+    const d = await wrFetch(`/locations/${locationId}/observations.json`, { page, per_page: 100 })
+    const items = Array.isArray(d) ? d : []
+    all.push(...items)
+    if (items.length < 100) break
   }
+  siteObsCache.set(locationId, all)
+  return all
+}
+async function getLocationForAI(locationId) {
+  const fromCache = (allLocationsCache.data || []).find(l => l.id === locationId)
+  if (fromCache) return fromCache
+  try { return await wrFetch(`/locations/${locationId}.json`) } catch { return { id: locationId } }
+}
+router.aiHelpers = { getLocationsForAI, getSiteObservations, getLocationForAI, wetLabSystemPrompt: (c) => wetLabSystemPrompt(c) }
 
-  // Preference order by AI_PROVIDER. Every case still falls through to the
-  // free workhorses (groq, gemini) so one provider dying never takes the
-  // assistant fully down.
-  const preference =
-    provider === 'anthropic' ? ['anthropic', 'groq', 'gemini', 'xai'] :
-    provider === 'openai'    ? ['openai', 'groq', 'gemini', 'xai'] :
-    provider === 'xai'       ? ['xai', 'groq', 'gemini'] :
-    provider === 'gemini'    ? ['gemini', 'groq', 'xai'] :
-    provider === 'groq'      ? ['groq', 'gemini', 'xai'] :
-    /* auto */                 ['groq', 'gemini', 'xai', 'anthropic', 'openai']
+function wetLabSystemPrompt(context) {
+  return `You are the Wet Lab research assistant on SOURCE Water: a careful freshwater scientist answering from REAL Water Rangers community-monitoring data.
 
-  // Skip providers with no key, then always append pollinations as the free
-  // last-ditch net (flaky lately — may 402 — but costs nothing to try).
-  const order = [...preference.filter(p => has[p]), 'pollinations']
+GROUNDING (most important):
+- Every number, date, count and site detail you state must appear in the DATA below. Never invent or estimate readings.
+- Use the pre-computed results as given (medians, year-by-year values, the Mann-Kendall trend test, QA checks). Do not run your own trend maths or call something a trend when the DATA says there is no clear trend or not enough dates.
+- If something isn't in the DATA, say "not in this site's data" and suggest what to record.
+- Values marked as likely data-entry/unit errors: point them out, don't interpret them as real.
+- A reading of 0 from test strips usually means below the lowest mark.
+- "Water Rangers automatic-QA" ranges are data-quality checks, not health or safety limits. Do not call anything WHO or CCME unless the DATA says so. Never judge drinking-water safety or potability; this is environmental / aquatic-life monitoring.
+- Qualitative observations (algae, clarity, colour, odour, flow, water level) and volunteer notes are real data — use them, with dates.
 
-  // Cap each provider at 22s so a CPU-starved free instance fails over to the
-  // next provider (or a clean friendly error) instead of hanging ~30s.
-  const withTimeout = (promise, ms = 22000) => Promise.race([
-    promise,
-    new Promise((_, rej) => setTimeout(() => rej(new Error(`timeout ${ms}ms`)), ms)),
-  ])
-  let lastErr
-  for (const p of order) {
-    try {
-      if (p === 'groq') return { text: await withTimeout(callGroq(messages)), provider: 'groq' }
-      if (p === 'gemini') return { text: await withTimeout(callGemini(systemPrompt)), provider: 'gemini' }
-      if (p === 'xai') return { text: await withTimeout(callXAI(messages)), provider: 'xai' }
-      if (p === 'anthropic') return { text: await withTimeout(callAnthropic(messages)), provider: 'anthropic' }
-      if (p === 'openai') return { text: await withTimeout(callOpenAI(messages)), provider: 'openai' }
-      if (p === 'pollinations') return { text: await withTimeout(callPollinationsFree(messages), 15000), provider: 'pollinations(free)' }
-    } catch (e) { lastErr = e; console.log(`[WR Agent] ${p} failed: ${e.message}`) }
-  }
-  throw lastErr || new Error('no AI provider available')
+STYLE:
+- Start with a one-sentence direct answer in **bold**.
+- Then 3-6 short bullet points or a compact Markdown table (max 4 columns) with the key values and dates.
+- End with one line starting "**Next:**" suggesting what to check or record next.
+- Plain language a community volunteer understands; explain a term in a few words when you use it. No emojis. No LaTeX or math notation (write p = 0.02).
+- Give likely causes as possibilities unless the DATA (e.g. a volunteer note) confirms them. Never state facts about the local area that are not in the DATA. Around 120-250 words unless the user asks for more (e.g. a report section).
+- For follow-up questions, use the earlier conversation.
+
+DATA (fetched from Water Rangers for this request):
+${context}`
 }
 
 // POST /api/wr/agent — AI Research Agent
@@ -895,7 +802,7 @@ async function askLLM(systemPrompt, question) {
 // 3. Feeds everything to Gemini as context
 // 4. Returns grounded answer — no hallucination
 router.post('/agent', requireAuth, async (req, res) => {
-  const { question, pages = 3, siteContext, siteName } = req.body
+  const { question, pages = 3, siteContext, siteName, siteId, history } = req.body
   if (!question?.trim()) return res.status(400).json({ error: 'question required' })
 
   // ── Per-user daily guardrail (Postgres-backed). Reserve one drop up front;
@@ -919,9 +826,27 @@ router.post('/agent', requireAuth, async (req, res) => {
   try {
     let context
 
-    if (siteContext) {
-      // ── Site-specific mode: client already has the data, just use it ──
+    let mode = siteContext ? 'site-specific' : 'global'
+    if (siteId && /^[0-9a-f-]{36}$/i.test(String(siteId))) {
+      // ── Site mode, server-built: fetch this site's real observations and
+      //    build the checked fact sheet (dated values, year-by-year, trend
+      //    test, WR QA ranges, algae/clarity observations, volunteer notes).
+      //    Focused on what the question asks about, incl. a year like "2025".
+      try {
+        const [loc, obs] = await Promise.all([getLocationForAI(siteId), getSiteObservations(siteId)])
+        const brief = buildSiteBrief(loc, obs, { question: [question, ...(Array.isArray(history) ? history.filter(h => h?.role === 'user').map(h => h.content) : [])].join(' ') })
+        context = brief.text   // complete on its own (equipment, QA, notes included)
+        mode = 'site-specific'
+      } catch (e) {
+        console.log('[WR Agent] server brief failed, using page context:', e.message)
+        context = siteContext || null
+      }
+    }
+    if (context) {
+      // ── Site-specific mode ──
       console.log(`[WR Agent] Site-specific: ${siteName}`)
+    } else if (siteContext) {
+      console.log(`[WR Agent] Site-specific (page context): ${siteName}`)
       context = siteContext
     } else {
       // ── Global mode: fetch data from API ──
@@ -933,25 +858,23 @@ router.post('/agent', requireAuth, async (req, res) => {
       const analysis = analyzeObservations(obsData)
       context = `${obsData.length} observations, ${analysis.totalReadings} readings, ${analysis.anomalies.length} anomalies.\n` +
         `Anomalies: ${analysis.anomalies.slice(0, 15).map(a => `${a.param}: ${a.value} ${a.unit} (${a.threshold})`).join('; ')}\n` +
-        `Trends: ${analysis.trends.slice(0, 10).map(t => `${t.param}: mean=${t.mean}, trend=${t.trend}`).join('; ')}`
+        `Parameters: ${analysis.trends.slice(0, 10).map(t => `${t.param}: mean=${t.mean} ${t.unit}, range ${t.min}–${t.max}, n=${t.count}`).join('; ')}`
     }
 
-    const systemPrompt = `You are a senior water quality research scientist. You have REAL data from Water Rangers.
+    const systemPrompt = wetLabSystemPrompt(context)
 
-CRITICAL RULES:
-1. ONLY cite numbers that appear in the data context below
-2. If a value is not in the data, say "not available in current data"
-3. Never invent readings, dates, or locations
-4. Be specific — cite actual values, dates, parameter names
-5. When asked for paper sections, use IEEE/academic formatting
+    const priorTurns = clampMessages(Array.isArray(history) ? history : [], { maxTurns: 6, maxChars: 1500 }).filter(m => m.role !== 'system')
+    const messages = [{ role: 'system', content: systemPrompt }, ...priorTurns, { role: 'user', content: String(question).slice(0, 1500) }]
 
-${context}
-
-USER QUESTION: ${question}`
-
+    // Shared daily budget across all AI features (see utils/aiGuard.js).
+    const globalSlot = await reserveGlobal({})
+    if (!globalSlot.ok) {
+      await refundDrop(userId)
+      return res.status(429).json({ error: 'global_limit', answer: "The AI has reached today's shared usage limit for the whole platform (it keeps the service free for everyone). It resets at midnight UTC. Charts, trends and anomalies still work. This attempt did not use one of your drops." })
+    }
     let result
     try {
-      result = await askLLM(systemPrompt, question)
+      result = await askLLM(messages)
       console.log(`[WR Agent] ${result.provider} response OK`)
     } catch (e) {
       console.log('[WR Agent] all AI providers failed:', e.message)
@@ -960,6 +883,7 @@ USER QUESTION: ${question}`
       // The AI never answered — give the reserved drop back so an outage
       // doesn't cost the user one of their daily questions.
       await refundDrop(userId)
+      await globalSlot.release()
       return res.status(503).json({
         error: 'AI unavailable',
         answer: 'The research assistant is momentarily unavailable — the AI service did not respond. Your site data, charts, anomalies and trends all still work; please try the assistant again in a minute. (This attempt did not use one of your drops.)',
@@ -971,7 +895,7 @@ USER QUESTION: ${question}`
     res.json({
       answer: result.text,
       provider: result.provider,
-      grounding: { site: siteName || 'global', mode: siteContext ? 'site-specific' : 'global' },
+      grounding: { site: siteName || 'global', mode },
       quota: {
         limit: drop?.limit ?? AI_DAILY_LIMIT,
         used: drop?.count ?? null,
@@ -979,7 +903,7 @@ USER QUESTION: ${question}`
       },
     })
     // record the successful question AFTER responding — fire-and-forget
-    logAiPrompt({ userId, source: 'wetlab-agent', prompt: question, provider: result.provider, ok: true, site: siteName || 'global' })
+    logAiPrompt({ userId, source: 'wetlab-agent', prompt: question, provider: result.provider, ok: true, site: siteName || 'global', response: result.text })
 
   } catch (e) {
     console.error('[WR Agent] Error:', e)
@@ -1114,22 +1038,8 @@ router.get('/ai-health', requireAuth, requireAdmin, async (req, res) => {
     p,
     new Promise((_, rej) => setTimeout(() => rej(new Error(`timeout after ${ms}ms`)), ms)),
   ])
-  const probe = async (name, fn) => {
-    const t0 = Date.now()
-    try {
-      const text = await withTimeout(fn(), 12000)
-      return { provider: name, ok: true, ms: Date.now() - t0, sample: String(text).slice(0, 40) }
-    } catch (e) {
-      return { provider: name, ok: false, ms: Date.now() - t0, error: e.message }
-    }
-  }
-  const ping = [{ role: 'user', content: 'Reply with the single word: OK' }]
   const results = []
-  if (GROQ_KEY) results.push(await probe('groq', () => callGroq(ping)))
-  if (GEMINI_KEY) results.push(await probe('gemini', () => callGemini('Reply with the single word: OK')))
-  if (process.env.XAI_API_KEY) results.push(await probe('xai', () => callXAI(ping)))
-  if (process.env.ANTHROPIC_API_KEY) results.push(await probe('anthropic', () => callAnthropic(ping)))
-  if (process.env.OPENAI_API_KEY) results.push(await probe('openai', () => callOpenAI(ping)))
+  for (const p of llm.providerOrder().filter(p => p !== 'pollinations')) results.push(await llm.probe(p))
 
   // Ask each account which models it actually allows — the definitive fix for
   // 404s. This lists real, usable model IDs for THESE keys so we stop guessing.
@@ -1167,10 +1077,11 @@ router.get('/ai-health', requireAuth, requireAdmin, async (req, res) => {
       ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY,
       OPENAI_API_KEY: !!process.env.OPENAI_API_KEY,
     },
-    modelsTried: {
-      groq: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-      gemini: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
-    },
+    modelsTried: llm.MODELS(),
+    providerOrder: llm.providerOrder(),
+    // Real limits reported by each provider on its last response (headers).
+    providerLimits: llm.limitsSeen,
+    usage: await usageToday(),
     availableModels: available,
     results,
     note: '"availableModels" is the real list your keys can use. If groq/gemini there is an object with httpStatus 401, the KEY is invalid/revoked. If it is a list of IDs but our modelsTried is not in it, the MODEL name is the problem — set GROQ_MODEL / GEMINI_MODEL to one from the list (or tell Claude and it will bake it in).',

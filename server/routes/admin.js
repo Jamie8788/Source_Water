@@ -131,22 +131,68 @@ router.get('/activity-log', requireAuth, requireAdmin, async (req, res) => {
 // day, and the busiest users) so we can see demand at a glance.
 router.get('/ai-prompts', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const { limit = 100, offset = 0, source, q } = req.query
+    const { limit = 50, offset = 0, source, q, kind } = req.query
+    // "auto" = prompts the app builds by itself (the parameter explainer).
+    // Older rows were all logged as Ask Water, so we also recognise them by
+    // their fixed "Parameter:" opening line. Everything else was typed or
+    // clicked by a person.
+    // 'kind' is stored per row (indexed) — see utils/aiLog.js + schema backfill.
+    const AUTO = `(p.kind = 'auto')`
+    // Rows written by an older server copy (e.g. while a deploy rolls over)
+    // have no kind yet — tag them now so every count below includes them.
+    // Uses the kind index, so it is a no-op lookup when nothing is missing.
+    await db.run(`UPDATE ai_prompts SET kind = CASE WHEN source = 'param-explainer' OR prompt LIKE 'Parameter:%' THEN 'auto' ELSE 'people' END WHERE kind IS NULL`, []).catch(() => {})
     let where = 'WHERE 1=1'
     const params = []
     if (source) { where += ' AND p.source = ?'; params.push(source) }
-    if (q) { where += ' AND p.prompt LIKE ?'; params.push('%' + q + '%') }
+    if (kind === 'auto') where += ` AND ${AUTO}`
+    if (kind === 'people') where += ` AND p.kind = 'people'`
+    if (q) {
+      where += ' AND (p.prompt LIKE ? OR p.label LIKE ? OR p.response LIKE ? OR p.site LIKE ?)'
+      const like = '%' + q + '%'
+      params.push(like, like, like, like)
+    }
 
     const feedSql = `SELECT p.id, p.user_id, p.source, p.prompt, p.provider, p.ok, p.site, p.created_at,
+                            p.response, p.label, p.kind,
                             u.username, u.display_name
                      FROM ai_prompts p LEFT JOIN users u ON CAST(u.id AS TEXT) = p.user_id
                      ${where} ORDER BY p.created_at DESC LIMIT ? OFFSET ?`
-    const [feed, totalRow, byTab] = await Promise.all([
-      db.all(feedSql, [...params, parseInt(limit), parseInt(offset)]),
+    const [feed, totalRow, byTab, kinds, answered] = await Promise.all([
+      db.all(feedSql, [...params, Math.min(200, parseInt(limit) || 50), parseInt(offset) || 0]),
       db.get(`SELECT COUNT(*) as c FROM ai_prompts p ${where}`, params),
-      db.all('SELECT source, COUNT(*) as c FROM ai_prompts GROUP BY source ORDER BY c DESC', []),
+      db.all(`SELECT p.source, COUNT(*) as c FROM ai_prompts p WHERE NOT ${AUTO} GROUP BY p.source ORDER BY c DESC`, []),
+      db.get(`SELECT SUM(CASE WHEN ${AUTO} THEN 1 ELSE 0 END) as auto, SUM(CASE WHEN ${AUTO} THEN 0 ELSE 1 END) as people,
+                     SUM(CASE WHEN p.ok = 0 THEN 1 ELSE 0 END) as failed FROM ai_prompts p`, []),
+      // (At millions of rows these counts become the slow part; add a
+      //  retention policy or a daily rollup table at that point.)
+      db.get(`SELECT COUNT(*) as c FROM ai_prompts p WHERE p.response IS NOT NULL`, []),
     ])
-    res.json({ prompts: feed, total: parseInt(totalRow?.c ?? 0), byTab })
+
+    // Older rows have no label: derive one from the explainer's fixed
+    // "Parameter: …" / "Site: …" lines so the feed reads "pH · Brady Beach".
+    const prompts = feed.map(r => {
+      const isAuto = r.kind === 'auto' || r.source === 'param-explainer' || /^Parameter:/.test(r.prompt || '')
+      let label = r.label
+      if (!label && isAuto) {
+        const param = /^Parameter:\s*([^\n(]+)/.exec(r.prompt || '')?.[1]?.trim()
+        const site = /\nSite:\s*([^\n]+?)(?:\s*\(id [^)]*\))?\s*(?:\n|$)/.exec(r.prompt || '')?.[1]?.trim()
+        label = [param, site].filter(Boolean).join(' · ') || null
+      }
+      return { ...r, kind: isAuto ? 'auto' : 'people', label }
+    })
+
+    res.json({
+      prompts,
+      total: parseInt(totalRow?.c ?? 0),
+      byTab,
+      counts: {
+        people: parseInt(kinds?.people ?? 0),
+        auto: parseInt(kinds?.auto ?? 0),
+        failed: parseInt(kinds?.failed ?? 0),
+        answered: parseInt(answered?.c ?? 0),
+      },
+    })
   } catch (e) {
     console.error('[admin/ai-prompts]', e.message)
     res.status(500).json({ error: 'Could not load AI prompts.' })

@@ -804,6 +804,7 @@ ${context}` },
           ...history,
         ],
         max_tokens: 600,
+        source: 'data-explorer',
       })
       const reply = data.reply || 'No response.'
       if (history.length === 1 && reply && reply !== 'No response.') dsAiCache.set(cacheKey, reply)

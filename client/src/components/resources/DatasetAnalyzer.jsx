@@ -1006,7 +1006,7 @@ function AskAboutDataset({ analysis, filename }) {
         ]),
         { role: 'user', content: q },
       ]
-      const r = await api.post('/ai/public-chat', { messages, max_tokens: 320 })
+      const r = await api.post('/ai/public-chat', { messages, max_tokens: 320, source: 'dataset-analyzer' })
       const reply = String(r.data?.reply || '').trim() || `I couldn't generate an answer this time. Please rephrase or try again.`
       bumpUsed()
       setUsed(readUsed())

@@ -2,6 +2,9 @@ const router = require('express').Router()
 const db = require('../db/connection')
 const { requireAuth } = require('../middleware/auth')
 const { logAiPrompt } = require('../utils/aiLog')
+const llm = require('../utils/llm')
+const guard = require('../utils/aiGuard')
+const { buildAskContext } = require('../utils/askWaterData')
 const crypto = require('crypto')
 
 // Pull the latest user message out of a chat messages[] array for logging.
@@ -29,10 +32,6 @@ async function edgeTTS(text) {
   })
 }
 
-const POLLINATIONS = 'https://text.pollinations.ai/openai'
-const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_KEY = process.env.GROQ_API_KEY
-const GEMINI_KEY = process.env.GEMINI_API_KEY
 
 // Bump PROMPT_VERSION whenever SYSTEM changes — it's folded into the cache
 // key so stale answers from the prior persona can't leak through the 24h
@@ -63,73 +62,12 @@ RULES:
 
 Tone: warm, direct, educational. Simple language for community members, technical depth for researchers when warranted. Emphasize stewardship where it fits naturally, but don't force it.`
 
-async function callAI(messages) {
-  // 1. Groq — free tier. Groq retired the llama-3.x chat models, so we use
-  // openai/gpt-oss-120b (the strongest free general model on this account's
-  // live roster — see /api/wr/ai-health). Override with GROQ_MODEL if needed.
-  // Temperature 0.5 for grounded answers.
-  if (GROQ_KEY) {
-    try {
-      const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 20000)
-      const res = await fetch(GROQ_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_KEY}` },
-        signal: ctrl.signal,
-        body: JSON.stringify({ model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', messages, max_tokens: 1024, temperature: 0.5 }),
-      })
-      clearTimeout(timer)
-      if (res.ok) {
-        const data = await res.json()
-        const text = data.choices?.[0]?.message?.content
-        if (text?.trim().length > 5) { console.log('[AI] Groq/llama-3.3-70b'); return { text, model: 'Groq Llama 3.3 70B' } }
-      }
-    } catch (e) { console.log(`[AI] Groq failed: ${e.message}`) }
-  }
-
-  // 2. Gemini free tier — second free workhorse. Only runs if Groq failed,
-  //    so it can never slow the happy path. Keeps AI alive now that the old
-  //    Pollinations free tier started returning 402 (payment required).
-  if (GEMINI_KEY) {
-    try {
-      const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 20000)
-      const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
-      const prompt = messages.map(m => `${m.role}: ${m.content}`).join('\n\n')
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ctrl.signal,
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-      })
-      clearTimeout(timer)
-      if (res.ok) {
-        const data = await res.json()
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text
-        if (text?.trim().length > 5) { console.log('[AI] Gemini/flash'); return { text, model: 'Gemini Flash' } }
-      }
-    } catch (e) { console.log(`[AI] Gemini failed: ${e.message}`) }
-  }
-
-  // 3. Pollinations fallback (no key needed)
-  for (const model of ['mistral', 'llama', 'openai']) {
-    try {
-      const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 12000)
-      const res = await fetch(POLLINATIONS, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ctrl.signal,
-        body: JSON.stringify({ model, messages, max_tokens: 1024, temperature: 0.7 }),
-      })
-      clearTimeout(timer)
-      if (!res.ok) continue
-      const data = await res.json()
-      const text = data.choices?.[0]?.message?.content
-      if (text?.trim().length > 5) { console.log(`[AI] Pollinations/${model}`); return { text, model: `pollinations/${model}` } }
-    } catch (e) { console.log(`[AI] ${model} failed: ${e.message}`) }
-  }
-  return null
+// All providers live in utils/llm.js (shared with Wet Lab). It reports the
+// real model id ("groq/openai/gpt-oss-120b"), adds a truthful identity note,
+// and falls through to the next provider with a key if one fails.
+async function callAI(messages, opts = {}) {
+  try { return await llm.chat(messages, { maxTokens: 1000, temperature: 0.35, ...opts }) }
+  catch (e) { console.log('[AI] all providers failed:', e.message); return null }
 }
 
 // POST /api/ai/tts — Text-to-speech proxy (free, no API key)
@@ -173,17 +111,164 @@ router.post('/tts', async (req, res) => {
   res.status(503).json({ error: 'tts_unavailable' })
 })
 
-// POST /api/ai/public-chat — no auth, used by Weather3D, Reports, etc.
-router.post('/public-chat', async (req, res) => {
+// Which feature called public-chat. Several tabs share this endpoint, and
+// they used to all be logged as "Ask Water", which buried real questions
+// under auto-generated explainers. Unknown values fall back to Ask Water.
+const PUBLIC_SOURCES = new Set(['ask-water-public', 'param-explainer', 'dataset-analyzer', 'data-explorer', 'research-hub', 'assistant-widget'])
+
+// Who asked, if they're signed in — resolved without adding latency to the
+// answer where possible. Token → user id is cached for 10 minutes so 10k users
+// don't trigger a Supabase auth lookup on every question.
+const tokenUserCache = guard.makeCache(5000, 10 * 60 * 1000)
+function softUserId(req) {
+  return new Promise(resolve => {
+    const auth = req.headers.authorization
+    if (!auth) return resolve(null)
+    const k = guard.hashKey(auth)
+    const hit = tokenUserCache.get(k)
+    if (hit !== null && hit !== undefined) return resolve(hit === 'anon' ? null : hit)
+    const done = (id) => { tokenUserCache.set(k, id == null ? 'anon' : id); resolve(id) }
+    const fakeRes = { status() { return fakeRes }, json() { done(null) } }
+    Promise.resolve(requireAuth(req, fakeRes, () => done(req.user?.id ?? null))).catch(() => done(null))
+  })
+}
+
+// POST /api/ai/public-chat — no auth; used by the parameter explainer, Dataset
+// analyzer, Data explorer, Research hub and the assistant widget. Guarded by a
+// per-IP burst limit and the global daily budget; identical requests (e.g. the
+// same explainer opened by many people) are answered from cache for free.
+const publicCache = guard.makeCache(3000, 12 * 3600 * 1000)
+router.post('/public-chat', guard.publicBurst, async (req, res) => {
   try {
-    const { messages, max_tokens } = req.body
-    if (!messages || !Array.isArray(messages)) return res.status(400).json({ error: 'messages required' })
-    const result = await callAI(messages)
-    if (!result) return res.json({ reply: "I'm having a moment — please try again!" })
+    const { source, label } = req.body
+    if (!Array.isArray(req.body.messages)) return res.status(400).json({ error: 'messages required' })
+    const src = PUBLIC_SOURCES.has(source) ? source : 'ask-water-public'
+    const messages = guard.clampMessages(req.body.messages, { maxTurns: 12, maxChars: 4000, systemMaxChars: 30000 })
+    if (!messages.some(m => m.role !== 'system')) return res.status(400).json({ error: 'messages required' })
+    const maxTokens = Math.min(Math.max(parseInt(req.body.max_tokens, 10) || 900, 200), 1500)
+    const log = (extra) => softUserId(req).then(userId => logAiPrompt({ userId, source: src, prompt: lastUserMsg(messages), label, ...extra }))
+
+    const key = guard.hashKey(['pc1', messages, maxTokens])
+    const hit = publicCache.get(key)
+    if (hit) {
+      res.json({ reply: hit.text, model: hit.model, cached: true })
+      return log({ provider: hit.model + ' (cached)', ok: true, response: hit.text })
+    }
+    const slot = await guard.reserve({})
+    if (!slot.ok) {
+      res.json({ reply: "The AI has reached today's shared usage limit. It resets at midnight UTC; please try again then.", limited: true })
+      return log({ provider: null, ok: false, response: '[daily limit reached]' })
+    }
+    const result = await callAI(messages, { maxTokens })
+    if (!result) {
+      await slot.release()
+      res.json({ reply: "I'm having a moment — please try again!" })
+      return log({ provider: null, ok: false })
+    }
+    publicCache.set(key, { text: result.text, model: result.model })
     res.json({ reply: result.text, model: result.model })
-    logAiPrompt({ userId: null, source: 'ask-water-public', prompt: lastUserMsg(messages), provider: result.model, ok: true })
+    log({ provider: result.model, ok: true, response: result.text })
   } catch (err) {
     console.error('public-chat error:', err)
+    res.json({ reply: "I'm having a moment — please try again!" })
+  }
+})
+
+// ── POST /api/ai/ask — Ask Water ────────────────────────────────────────────
+// The server owns the prompt (it used to live in the browser). If the
+// question names a site, an area or follows up on a site, the real Water
+// Rangers readings are fetched and attached as a checked fact sheet.
+const ASK_VERSION = 'ask-v2'
+const askCache = guard.makeCache(3000, 6 * 3600 * 1000)
+
+const DATA_RULES = `SITE DATA RULES
+- Every site number, date or count must come from the DATA block. Never invent, estimate or round into new figures.
+- Use the pre-computed results as given (medians, year-by-year values, Mann-Kendall trend test, QA checks). If the DATA says no clear trend or too few dates, say that; don't claim a trend.
+- Point out values flagged as likely entry/unit errors instead of interpreting them. Zeros from test strips usually mean "below the lowest mark".
+- Qualitative observations (algae, clarity, odour, flow, water level) and volunteer notes are real data: use them with dates.
+- "Water Rangers automatic-QA" ranges are data-quality checks, not health limits. Don't call anything a WHO/CCME limit unless the DATA says so.
+- For an area, say how many sites exist and that you looked at the most recent few.
+- Only when the DATA contains site readings, end with one line: "**Open in Wet Lab** for charts and deeper analysis of this site." (or Site Map for areas).
+`
+
+function askSystemPrompt(dataBlock, siteCount) {
+  return `You are Water, the friendly, expert AI guide inside SOURCE Water, a freshwater monitoring and community-science platform managed by NORDIK Institute (Sault Ste. Marie, Ontario). You know freshwater science deeply and explain it simply.
+
+HOW TO ANSWER
+- Answer exactly what was asked, first, in one or two plain sentences. Then add the useful detail.
+- Be specific: real typical ranges and mechanisms. General science must be well-established textbook knowledge; if unsure, say so.
+- NEVER state a fact about a specific real place (a river, town, mine, company, event) unless it is in the DATA block or is widely documented common knowledge. Don't make up local examples to sound specific; say "for example, a creek downstream of a road" instead.
+- Explain causes as possibilities ("often", "can", "one likely cause is"), not as facts, unless the DATA shows it (e.g. a volunteer note).
+- Format with light Markdown: **bold** key facts/numbers, short bullet lists, a small table (max 4 columns) only when comparing sites or values. No headings bigger than ###. No emojis. No LaTeX or math notation (write p = 0.02, not $p=0.02$).
+- Length: 60-180 words for most questions; up to ~300 if the user asks for detail, a summary or a write-up (e.g. "150 words").
+- Follow-ups refer to the earlier conversation; keep context.
+
+${dataBlock ? '' : `NO SITE DATA was fetched for this question. Do not add an "Open in Wet Lab" line.
+- If the user asks for a specific site's readings, say you couldn't find that site by name and ask for the exact name as shown on Site Map, or a nearby town. Never guess.
+`}
+LIMITS
+- Never judge whether a specific water source is safe to drink or swim in; for that, point to the local public health unit. General science about drinking-water treatment and guidelines is fine to explain.
+- If asked which AI/model you are, answer from the factual note you were given. If asked who made you or the platform: the SOURCE Water team at NORDIK Institute.
+
+ABOUT THE PLATFORM (for "what is this / how do I use it" questions). Describe ONLY what is listed here. Do not invent panels, numbers, charts or features; if asked for details you don't have, say what the section is for and suggest opening it.
+SOURCE Water brings community water-monitoring data to life. Main areas (left menu): Dashboard (key metrics and AI summaries), Ask Water (this chat: questions, scans and analysis), Site Map (explore ${siteCount ? siteCount.toLocaleString() + ' ' : ''}monitoring sites with live data), Alerts (threshold warnings), Community (posts, messages, leaderboards), Resources (guides, articles, links), Quiz Yourself (learn and earn points), Games, Dive into Data (observation-level details and dataset Q&A), Wet Lab (reports, charts and the advanced research AI for one site), World Environment (live conditions), and About Us. Monitoring data comes from Water Rangers community science (volunteers testing pH, temperature, conductivity, dissolved oxygen, algae, clarity and more). Anyone can explore; signing in unlocks community, quizzes and Wet Lab.
+${dataBlock ? `
+${DATA_RULES}
+
+DATA (fetched live from Water Rangers for this question):
+${dataBlock}` : ''}`
+}
+
+router.post('/ask', guard.askBurst, async (req, res) => {
+  const started = Date.now()
+  try {
+    const raw = Array.isArray(req.body?.messages) ? req.body.messages : []
+    // Client sends only user/assistant turns; any client "system" text is ignored.
+    const turns = guard.clampMessages(raw.filter(m => m && m.role !== 'system'), { maxTurns: 10, maxChars: 1500 })
+    const question = [...turns].reverse().find(m => m.role === 'user')?.content?.trim()
+    if (!question) return res.status(400).json({ error: 'question required' })
+
+    const userId = await softUserId(req)
+    const helpers = require('./waterrangers').aiHelpers
+    let ctx = { mode: 'none', context: null, sources: [], label: null, sig: 'none' }
+    try { ctx = await Promise.race([buildAskContext({ question, history: turns.slice(0, -1), helpers }), new Promise((_, r) => setTimeout(() => r(new Error('data timeout')), 12000))]) }
+    catch (e) { console.log('[ask] data lookup failed:', e.message); ctx = { ...ctx, context: 'SITE DATA STATUS: looking up site data timed out this time. Answer generally and suggest retrying or opening Wet Lab.' } }
+
+    const log = (extra) => logAiPrompt({ userId, source: 'ask-water-public', prompt: question, site: ctx.label, ...extra })
+    const key = guard.hashKey([ASK_VERSION, turns.slice(-6), ctx.sig])
+    const hit = askCache.get(key)
+    if (hit) {
+      res.json({ reply: hit.text, model: hit.model, sources: ctx.sources, cached: true })
+      return log({ provider: hit.model + ' (cached)', ok: true, response: hit.text })
+    }
+
+    const L = guard.LIMITS()
+    const slot = await guard.reserve(userId
+      ? { personalKey: 'ask:u:' + userId, personalLimit: L.askUser }
+      : { personalKey: 'ask:' + guard.ipKey(req), personalLimit: L.askAnon })
+    if (!slot.ok) {
+      const reply = slot.reason === 'global'
+        ? "Ask Water has reached today's shared AI limit (it keeps the service free for everyone). It resets at midnight UTC. Site Map, Wet Lab charts and Resources still work."
+        : userId
+          ? `You've asked ${L.askUser} questions today, which is the daily limit. It resets at midnight UTC.`
+          : `You've reached today's limit of ${L.askAnon} questions for visitors. Sign in (free) to ask more, or come back after midnight UTC.`
+      res.json({ reply, limited: true, quota: slot.quota })
+      return log({ provider: null, ok: false, response: `[limit: ${slot.reason}]` })
+    }
+
+    const siteCount = (await helpers.getLocationsForAI().catch(() => [])).length
+    const messages = [{ role: 'system', content: askSystemPrompt(ctx.context, siteCount) }, ...turns]
+    const result = await callAI(messages, { maxTokens: ctx.context ? 1100 : 800, temperature: 0.3 })
+    if (!result) {
+      await slot.release()
+      res.json({ reply: "I couldn't reach the AI just now. Please try again in a minute.", sources: ctx.sources })
+      return log({ provider: null, ok: false })
+    }
+    askCache.set(key, { text: result.text, model: result.model })
+    res.json({ reply: result.text, model: result.model, sources: ctx.sources, quota: slot.quota, ms: Date.now() - started })
+    log({ provider: result.model, ok: true, response: result.text })
+  } catch (err) {
+    console.error('[ask] error:', err)
     res.json({ reply: "I'm having a moment — please try again!" })
   }
 })
@@ -194,15 +279,17 @@ router.post('/public-chat', async (req, res) => {
 // silently vanished from AI Tracking. This logs them so the admin feed shows
 // every question a user actually asked, whoever answered it.
 router.post('/log', (req, res) => {
-  const { prompt, source, provider } = req.body || {}
+  const { prompt, source, provider, response } = req.body || {}
   if (typeof prompt === 'string' && prompt.trim()) {
-    logAiPrompt({
-      userId: req.user?.id || null,
-      source: String(source || 'ask-water-public').slice(0, 40),
+    const src = PUBLIC_SOURCES.has(source) ? source : 'ask-water-public'
+    softUserId(req).then(userId => logAiPrompt({
+      userId,
+      source: src,
       prompt,
       provider: String(provider || 'curated').slice(0, 60),
       ok: true,
-    })
+      response: typeof response === 'string' ? response : null,
+    }))
   }
   res.json({ ok: true }) // fire-and-forget: never make the client wait
 })
@@ -230,7 +317,7 @@ router.post('/chat', requireAuth, async (req, res) => {
     try { db.prepare('INSERT OR REPLACE INTO ai_cache (query_hash, response) VALUES (?, ?)').run(cacheKey, result.text) } catch {}
 
     res.json({ reply: result.text, model: result.model })
-    logAiPrompt({ userId: req.user?.id, source: 'ask-water', prompt: lastUserMsg(messages), provider: result.model, ok: true })
+    logAiPrompt({ userId: req.user?.id, source: 'ask-water', prompt: lastUserMsg(messages), provider: result.model, ok: true, response: result.text })
   } catch (err) {
     console.error('AI chat error:', err)
     res.json({ reply: "I'm having a moment — please try again!" })
@@ -241,10 +328,10 @@ router.post('/chat', requireAuth, async (req, res) => {
 router.post('/analyze', requireAuth, async (req, res) => {
   try {
     const { stats, filename } = req.body
-    const prompt = `Analyze this water quality dataset "${filename}":\n${JSON.stringify(stats)}\n\nProvide: 1) Key findings with specific numbers 2) Water quality assessment vs WHO/EPA standards 3) Potential concerns 4) Recommended actions. Be concise and practical.`
+    const prompt = `Analyze this water quality dataset "${filename}":\n${JSON.stringify(stats)}\n\nProvide: 1) Key findings with specific numbers 2) How the values compare with typical surface-water conditions for aquatic life (say which reference you use; do not judge drinking-water safety) 3) Potential concerns, including any values that look like data-entry or unit errors 4) Recommended next steps. Use short markdown headings and bullets. Only cite numbers that appear in the data.`
     const result = await callAI([{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }])
     res.json({ analysis: result?.text || 'Analysis unavailable.' })
-    logAiPrompt({ userId: req.user?.id, source: 'analyze-dataset', prompt: `[dataset: ${filename}]`, provider: result?.model, ok: !!result })
+    logAiPrompt({ userId: req.user?.id, source: 'analyze-dataset', prompt: `[dataset: ${filename}]`, label: `Dataset: ${filename}`, provider: result?.model, ok: !!result, response: result?.text })
   } catch {
     res.json({ analysis: 'Analysis error. Please try again.' })
   }
@@ -423,4 +510,6 @@ function assessQuality(observations, mlData) {
   return assessment || 'Data collected'
 }
 
+// Exposed for the offline answer-quality test harness only.
+router.askSystemPrompt = askSystemPrompt
 module.exports = router

@@ -240,7 +240,7 @@ function SiteHealthCard({ trends, siteName }) {
     return (
       <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 12, padding: 14, marginBottom: 12, color: 'var(--text-muted)', fontSize: 11 }}>
         <Info size={12} style={{ marginRight: 6, verticalAlign: '-2px' }}/>
-        No parameters at <strong>{siteName}</strong> have a WHO standard defined yet, so a health score can't be computed.
+        No parameters at <strong>{siteName}</strong> have a reference range defined yet, so a health score can't be computed.
       </div>
     )
   }
@@ -282,7 +282,7 @@ function SiteHealthCard({ trends, siteName }) {
           ))}
         </div>
         <div style={{ marginTop: 8, fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-          Computed live from {health.items.length} parameter{health.items.length === 1 ? '' : 's'} with WHO drinking-water standards. Score weighs each parameter's latest reading equally — 100 means every recent reading sat inside its safe range.
+          Computed live from {health.items.length} parameter{health.items.length === 1 ? '' : 's'} with a general reference range (not drinking-water standards). Score weighs each parameter's latest reading equally — 100 means every recent reading sat inside its safe range.
         </div>
       </div>
     </div>
@@ -891,9 +891,9 @@ function ResearchAI({ site, observations, analysis }) {
     { label: '📄 IEEE Abstract', prompt: `Write an IEEE-format abstract about water quality at ${site?.name}. Use the real data provided.` },
     { label: '📊 Methodology', prompt: `Write a Methodology section for a research paper about monitoring ${site?.name}. Include data collection methods, parameters, equipment, and QA process.` },
     { label: '🔍 Key Findings', prompt: `List the top 5 findings from the ${site?.name} dataset. Cite specific values, dates, and anomalies.` },
-    { label: '⚠️ Anomaly Report', prompt: `Generate a detailed anomaly report for ${site?.name}. What exceeded WHO thresholds? What are the likely causes and recommended actions?` },
-    { label: '📈 Trend Report', prompt: `Analyze all parameter trends at ${site?.name}. Which are improving, worsening, or stable? What does this mean for water quality?` },
-    { label: '🏠 Community Summary', prompt: `Write a simple, non-technical summary of water quality at ${site?.name} that a community member with no science background can understand. Is the water safe? What should they know?` },
+    { label: '⚠️ Anomaly Report', prompt: `Generate an anomaly report for ${site?.name}: which readings fell outside Water Rangers' automatic-QA ranges, stood out from this site's usual values, or look like data-entry/unit errors? Give dates, likely causes and what volunteers should check next.` },
+    { label: '📈 Trend Report', prompt: `Analyze the parameter trends at ${site?.name} using the trend tests and year-by-year values. Which show a clear change, which are stable, and which don't have enough data to tell? What might explain them?` },
+    { label: '🏠 Community Summary', prompt: `Write a simple, non-technical summary of water quality at ${site?.name} that a community member with no science background can understand. What do the readings and observations (algae, clarity, flow) say about conditions for fish and other aquatic life, and what should they know?` },
   ]
 
   // Build REAL context from THIS site's actual loaded data
@@ -935,9 +935,16 @@ IMPORTANT: This is REAL data loaded directly from Water Rangers API for this spe
     setMessages(prev => [...prev, { role: 'user', content: q }])
     setLoading(true)
     try {
+      // Earlier turns (without the "Based on…" footer) so follow-ups like
+      // "and in 2025?" keep their context. The server builds the full fact
+      // sheet from siteId (dated values, trend tests, algae/notes);
+      // siteContext is only a fallback if that fetch fails.
+      const history = messages.slice(-6).map(m => ({ role: m.role, content: String(m.content).split('\n\n---\n*Based on')[0] }))
       const { data } = await api.post('/wr/agent', {
         question: q,
-        siteContext, // pass the real site data
+        siteId: site.id,
+        history,
+        siteContext,
         siteName: site.name,
       })
       const footer = `\n\n---\n*Based on ${observations.length} real observations at ${site.name} (${analysis.totalReadings} readings, ${analysis.anomalies.length} anomalies)*`
@@ -1721,9 +1728,15 @@ export default function WRAILab() {
   const [tab, setTab] = useState('anomalies')
   const [error, setError] = useState(null)
 
-  // Load locations
+  // Load locations. "?site=<id>" (e.g. from an Ask Water answer) opens that
+  // site straight on the AI tab.
   useEffect(() => {
-    getAllLocations().then(l => { setLocations(l); setLocsLoading(false) }).catch(() => setLocsLoading(false))
+    getAllLocations().then(l => {
+      setLocations(l); setLocsLoading(false)
+      const want = new URLSearchParams(window.location.search).get('site')
+      const hit = want && l.find(x => x.id === want)
+      if (hit) { setSelectedSite(hit); setTab('ai') }
+    }).catch(() => setLocsLoading(false))
   }, [])
 
   // When site selected, load ALL its observations
@@ -1890,7 +1903,7 @@ export default function WRAILab() {
                 {/* ANOMALIES */}
                 {tab === 'anomalies' && (
                   anomalies.length === 0 ? (
-                    <div style={{ textAlign: 'center', padding: 20, color: '#10b981', fontSize: 13 }}>✅ No anomalies at {selectedSite.name} — all readings within WHO thresholds</div>
+                    <div style={{ textAlign: 'center', padding: 20, color: '#10b981', fontSize: 13 }}>✅ No anomalies at {selectedSite.name} — all readings within the reference ranges</div>
                   ) : (
                     <div style={{ overflowX: 'auto' }}>
                       <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6 }}>

@@ -652,23 +652,28 @@ const WR_NON_WATER = /(^|[^a-z])(air|atmospheric|ambient|sky|cloud)([^a-z]|$)/i
 export function getWRParameter(rawName) {
   if (!rawName) return null
   const s = String(rawName).toLowerCase().trim().replace(/_/g, ' ')
+  const asKey = s.replace(/\s+/g, '_')
 
-  // Allow air_temperature explicitly — it has its own entry.
-  // For everything else, reject air-named tokens that would mis-match water_temp.
-  if (WR_NON_WATER.test(s) && !s.includes('air temperature') && !s.includes('air temp')) {
-    if (s.includes('air')) return WR_PARAMETERS.air_temperature || null
+  // 1) Exact key first, across ALL entries. Previously the alias pass ran
+  //    entry-by-entry, so "air_temperature" matched water_temperature's
+  //    "temperature" alias before ever reaching its own exact key, and the AI
+  //    was handed WATER-temperature limits for AIR readings.
+  if (WR_PARAMETERS[asKey]) return { key: asKey, ...WR_PARAMETERS[asKey] }
+
+  // 2) Air / atmospheric names are never a water parameter.
+  if (WR_NON_WATER.test(s)) {
+    return /air/.test(s) && /temp/.test(s) ? { key: 'air_temperature', ...WR_PARAMETERS.air_temperature } : null
   }
 
+  // 3) Whole-token alias match.
   for (const [key, def] of Object.entries(WR_PARAMETERS)) {
-    if (key === s.replace(/\s+/g, '_')) return { key, ...def }
     if (def.aliases && def.aliases.some(a => {
       const al = a.toLowerCase()
-      // whole-token-ish match
       const re = new RegExp(`(^|[^a-z0-9])${al.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i')
       return re.test(s)
     })) return { key, ...def }
   }
-  // last resort: label substring
+  // 4) last resort: label substring
   for (const [key, def] of Object.entries(WR_PARAMETERS)) {
     if (s.includes(def.label.toLowerCase())) return { key, ...def }
   }
