@@ -1890,9 +1890,10 @@ function AIEntry({ r }) {
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', padding: '9px 13px', borderBottom: '1px solid var(--border)', fontSize: 11, color: 'var(--text-muted)' }}>
         {chip(f.color + '1f', f.color, f.label)}
         {isPreset && chip('rgba(100,116,139,.14)', '#64748b', 'Preset button', 'One of the one-click question buttons, not typed by the person')}
+        {r.label === 'Developer test' && chip('rgba(234,88,12,.12)', '#ea580c', 'Developer test', 'Sent while testing answer quality, not by a user')}
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
           <span style={{ width: 18, height: 18, borderRadius: '50%', background: r.user_id ? '#6366f1' : 'var(--border)', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{r.user_id ? String(who)[0].toUpperCase() : '?'}</span>
-          <span style={{ color: 'var(--text)', fontWeight: 600 }}>{isAuto ? 'Opened by a visitor' : who}</span>
+          <span style={{ color: 'var(--text)', fontWeight: 600 }}>{isAuto ? (r.user_id && r.user_id !== 'expired' ? who : 'Opened by a user') : r.label === 'Developer test' ? 'Developer test (no user)' : who}</span>
         </span>
         {r.site && r.site !== 'global' && <span>· 📍 {r.site}</span>}
         <span style={{ marginLeft: 'auto' }} title={new Date(r.created_at).toLocaleString()}>{timeAgo(r.created_at)}</span>
