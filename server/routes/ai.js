@@ -179,7 +179,7 @@ router.post('/public-chat', guard.publicBurst, async (req, res) => {
 // The server owns the prompt (it used to live in the browser). If the
 // question names a site, an area or follows up on a site, the real Water
 // Rangers readings are fetched and attached as a checked fact sheet.
-const ASK_VERSION = 'ask-v4'
+const ASK_VERSION = 'ask-v5'
 const askCache = guard.makeCache(3000, 6 * 3600 * 1000)
 
 const DATA_RULES = `SITE DATA RULES
@@ -208,7 +208,7 @@ HOW TO ANSWER
 - Length: 60-180 words for most questions; up to ~300 if the user asks for detail, a summary or a write-up (e.g. "150 words").
 - Follow-ups refer to the earlier conversation; keep context.
 - People type fast: short, misspelled, all-caps or rude questions are normal. Work out the most likely meaning and answer it; if you had to guess, say what you assumed in a few words ("Assuming you mean the St. Marys River sites: …"). Ask a clarifying question only when you truly can't tell, and then offer 2-3 concrete options. Never comment on spelling or tone.
-- NEVER draw charts, graphs or maps with text, ASCII art, emoji bars or code blocks. If the user asks to see/show/plot data, the app draws a real chart from the data under your answer when a CHART line below says so; refer to it ("the chart below shows …"). If there is no CHART line, say a chart isn't available here and link Wet Lab (it has full charts) when a link is in the DATA.
+- NEVER draw charts, graphs or maps with text, ASCII art, emoji bars or code blocks. If the user asks to see/show/plot data, the app draws a real chart from the data under your answer when a CHART line below says so; refer to it ("the chart below shows …"). Charts DO work in this chat. If they want a chart but there is no CHART line, it's because no single site with readings was identified: ask which site (and optionally which parameter), e.g. "Tell me the site, like 'show me pH at Bellevue Marina', and I'll chart it here." Never say charts aren't available in the chat, and never offer a chart and then decline it.
 
 ${dataBlock ? '' : `NO SITE DATA was fetched for this question. Do not add an "Open in Wet Lab" line.
 - If the user asks for a specific site's readings, say you couldn't find that site by name and ask for the exact name as shown on Site Map, or a nearby town. Never guess.
@@ -225,7 +225,7 @@ ${DATA_RULES}
 DATA (fetched live from Water Rangers for this question):
 ${dataBlock}` : ''}${chart ? `
 
-CHART: the app is showing a real line chart of ${chart.label}${chart.unit ? ` (${chart.unit})` : ''}, every reading over time, for: ${chart.series.map(x => `${x.name} (${x.points.length} readings)`).join('; ')}. Refer to it; don't describe points that aren't in the DATA.` : ''}`
+CHART: the app is showing a real line chart of ${chart.label}${chart.unit ? ` (${chart.unit})` : ''}, every reading over time, for: ${chart.series.map(x => `${x.name} (${x.points.length} readings)`).join('; ')}. Refer to it as "the chart below"; never write a "CHART:" line yourself, and don't describe points that aren't in the DATA.` : ''}`
 }
 
 router.post('/ask', guard.askBurst, async (req, res) => {
