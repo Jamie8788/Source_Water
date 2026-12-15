@@ -14,6 +14,7 @@ import GlobalDMPanel from '../chat/GlobalDMPanel'
 import SponsorStrip from './SponsorStrip'
 import FeedbackButton from './FeedbackButton'
 import ProductTour from '../tour/ProductTour'
+import { trackPage } from '../../utils/activity'
 
 // Legacy shim so any page still importing useCms doesn't break
 export { useCMS as useCms }
@@ -61,6 +62,9 @@ export default function Layout({ children }) {
   const [dmOpen, setDmOpen] = useState(false)
   const [dmUserId, setDmUserId] = useState(null)
   const { cmsMode } = useCMS()
+
+  // Time-on-tab tracking for the admin Usage view (see utils/activity.js).
+  useEffect(() => { trackPage(location.pathname) }, [location.pathname])
 
   const openDM = (userId = null) => { setDmUserId(userId); setDmOpen(true) }
   const closeDM = () => { setDmOpen(false); setDmUserId(null) }

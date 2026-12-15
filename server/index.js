@@ -117,6 +117,7 @@ app.use('/api/wr',             require('./routes/waterrangers'))  // Water Range
 app.use('/api/alert-watches',  requireFeature('alerts'),     require('./routes/alert-watches')) // user-defined threshold rules
 app.use('/api/waypoints',      requireFeature('monitoring'), require('./routes/waypoints'))     // per-user field pins on the map
 app.use('/api/map-stories',    requireFeature('monitoring'), require('./routes/mapStories'))    // shared community-context layer on the map
+app.use('/api/activity',       require('./routes/activity'))      // sessions + time per tab (small, auto-pruned)
 app.use('/api/access',         require('./routes/access'))        // per-role / per-user feature access control
 
 // Health check

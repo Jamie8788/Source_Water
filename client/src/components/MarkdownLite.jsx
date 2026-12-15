@@ -8,16 +8,29 @@
 // chat bubble or white deep-dive alike) and table/code chrome uses neutral
 // greys that read on both light and dark backgrounds.
 
+// Links: in-app paths ("/ai-lab?site=…") open with the router; http(s) links
+// open in a new tab. Anything else (javascript:, data:…) is shown as text.
+import { Link } from 'react-router-dom'
+
+function mdLink(label, href, key) {
+  const h = String(href || '').trim()
+  const style = { color: 'var(--md-link, #2563eb)', textDecoration: 'underline' } // light pages; dark chats set --md-link
+  if (/^\/(?!\/)/.test(h)) return <Link key={key} to={h} style={style}>{mdInline(label)}</Link>
+  if (/^https?:\/\//i.test(h)) return <a key={key} href={h} target="_blank" rel="noopener noreferrer" style={style}>{mdInline(label)}</a>
+  return <span key={key}>{label}</span>
+}
+
 function mdInline(str) {
   const out = []
   let rest = String(str).replace(/【[^】]*】/g, '')
-  const re = /(\*\*([^*]+)\*\*|\*([^*\n]+)\*|`([^`]+)`)/
+  const re = /(\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|\*([^*\n]+)\*|`([^`]+)`)/
   let key = 0, m
   while ((m = rest.match(re))) {
     if (m.index > 0) out.push(rest.slice(0, m.index))
-    if (m[2] != null) out.push(<strong key={key++}>{m[2]}</strong>)
-    else if (m[3] != null) out.push(<em key={key++}>{m[3]}</em>)
-    else if (m[4] != null) out.push(<code key={key++} style={{ background: 'rgba(127,127,127,.16)', padding: '0 4px', borderRadius: 4, fontSize: '0.92em' }}>{m[4]}</code>)
+    if (m[2] != null) out.push(mdLink(m[2], m[3], key++))
+    else if (m[4] != null) out.push(<strong key={key++}>{mdInline(m[4])}</strong>)
+    else if (m[5] != null) out.push(<em key={key++}>{m[5]}</em>)
+    else if (m[6] != null) out.push(<code key={key++} style={{ background: 'rgba(127,127,127,.16)', padding: '0 4px', borderRadius: 4, fontSize: '0.92em' }}>{m[6]}</code>)
     rest = rest.slice(m.index + m[0].length)
   }
   if (rest) out.push(rest)

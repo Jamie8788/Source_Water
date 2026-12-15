@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import api from '../utils/api'
+import { trackAuthEvent } from '../utils/activity'
 
 const AuthContext = createContext(null)
 
@@ -186,10 +187,16 @@ export function AuthProvider({ children }) {
         localStorage.removeItem('sb_access_token') // clear any stale Supabase token
         localStorage.setItem('sw_user', JSON.stringify(r.data.user))
         setUser(r.data.user)
+        trackAuthEvent('signed_in')
         return r.data.user
       } catch (legacyErr) {
         throw new Error(error.message)
       }
+    }
+    // Record the sign-in for the admin activity log (fire-and-forget).
+    if (data?.session?.access_token) {
+      localStorage.setItem('sb_access_token', data.session.access_token)
+      trackAuthEvent('signed_in')
     }
     return toLocalUser(data.user)
   }, [])
@@ -239,6 +246,9 @@ export function AuthProvider({ children }) {
   }, [fetchProfile])
 
   const logout = useCallback(async () => {
+    // Record the sign-out (and the last minute of activity) while the token
+    // still works; capped at 1.5 s so logging out never hangs.
+    await trackAuthEvent('signed_out').catch(() => {})
     // Clear localStorage BEFORE signOut so onAuthStateChange doesn't see a stale sw_token
     localStorage.removeItem('sw_token')
     localStorage.removeItem('sw_user')

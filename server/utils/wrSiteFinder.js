@@ -31,7 +31,7 @@ const GENERIC = new Set(('creek river lake pond bay beach park road rd st street
 const TOO_COMMON = new Set(('this that here there what which where when how many much data site sites reading readings level ' +
   'test tests show tell about any some find spike trend change changed algae ph oxygen temperature conductivity ' +
   'clear clean good bad high low summer winter spring fall autumn season seasonal today local nearby healthy warm cold ' +
-  'swim swimming fish fishing drink drinking safe quality weather rain storm').split(/\s+/))
+  'swim swimming fish fishing drink drinking safe quality weather rain storm salt salty road roads snow ice').split(/\s+/))
 
 function tokens(s) { return norm(s).split(' ').filter(Boolean) }
 
@@ -42,6 +42,9 @@ function findSitesByName(question, locations, { max = 4 } = {}) {
   // "<name> <water-body>" pairs in the question, e.g. "clark creek".
   const qPairs = []
   qList.forEach((t, i) => { if (WATERBODY.has(qList[i + 1]) && !GENERIC.has(t) && t.length > 2) qPairs.push([t, qList[i + 1]]) })
+  // Partial-name passes ignore words that belong to a town/area name, so
+  // "Elliot Lake" doesn't pull in "Elliot Island".
+  const qFree = stripRegion(question)
   const out = []
   for (const loc of locations || []) {
     const name = loc?.name
@@ -71,15 +74,26 @@ function findSitesByName(question, locations, { max = 4 } = {}) {
     if (ph.length) {
       // A small same-name group ("East Davignon …") is likely the same water
       // body, so include it; a big one ("Clark …" parks, avenues) is not.
-      const rare = directionFilter(qTok, rareWordMatches(qTok, locations, max * 2, qList))
+      const rare = directionFilter(qTok, rareWordMatches(new Set(qFree), locations, max * 2, qFree))
       const extra = rare.length <= 4 ? rare.filter(r => !ph.some(p => p.loc === r.loc)) : []
       return [...ph, ...extra].slice(0, max)
     }
-    if (!out.length) return directionFilter(qTok, rareWordMatches(qTok, locations, max * 2, qList)).slice(0, max)
+    if (!out.length) return directionFilter(qTok, rareWordMatches(new Set(qFree), locations, max * 2, qFree)).slice(0, max)
+    // Only weak one-word hits, and the question names a known town/area
+    // ("Elliot Lake" vs. "Elliot Island"): the area is what they mean.
+    if (findRegion(question)) return []
   }
   // Keep only near-best matches (a clearly better match wins outright).
   const best = out[0].score
-  return out.filter(o => o.score >= best - 0.75).slice(0, max)
+  const res = out.filter(o => o.score >= best - 0.75)
+  // "Root River" also names "Root River Hwy 17E", whose extra word ("17e")
+  // kept it out above: add other sites carrying the same "<name> <water>"
+  // phrase when that group is small.
+  if (qPairs.length && res.length < max) {
+    const ph = directionFilter(qTok, phraseMatches(qFree, locations))
+    if (ph.length <= 6) for (const p of ph) if (!res.some(r => r.loc === p.loc || r.loc.name === p.loc.name)) res.push(p)
+  }
+  return res.slice(0, max)
 }
 
 // Site names that contain the question's water-body phrase: "cold water
@@ -105,7 +119,7 @@ function phraseMatches(qList, locations) {
     const hit = names.filter(([, n]) => n.includes(ph)).map(([l]) => l)
     if (hit.length && hit.length <= 12) {
       return hit.sort((a, b) => String(b.last_observation_at || '').localeCompare(String(a.last_observation_at || '')))
-        .map(loc => ({ loc, score: 2, partial: true }))
+        .map(loc => ({ loc, score: 2, partial: true, phrase: true }))
     }
   }
   return []
@@ -152,6 +166,154 @@ function rareWordMatches(qTok, locations, max, qList) {
   if (!best) return []
   return [...best].sort((a, b) => String(b.last_observation_at || '').localeCompare(String(a.last_observation_at || '')))
     .slice(0, max).map(loc => ({ loc, score: 1, partial: true }))
+}
+
+// ── Loose matching: a single distinctive word, or a misspelling ────────────
+// "what do you know about bellevue" names one word of "Bellevue Marina on St.
+// Marys River"; "bellvue" is a typo of it. The strict finder above needs the
+// whole name, so this second pass handles both, but only where the word is
+// used like a place name (after "about", "at", "near"… or in a very short
+// question), and never for words that belong to a recognised town/area name
+// ("sault" in "Sault Ste. Marie" must not pull in "Long Sault").
+const CUE = new Set('about at in near for called named on of from by around to know show'.split(' '))
+const QWORDS = new Set(('worst best polluted pollution cleanest dirtiest healthiest healthy quality water think tell please thanks thank ' +
+  'explain meaning means mean doing looks look like sites site places place areas area locations location results result ' +
+  'there their where which whats what about would could should please hello right wrong normal problem problems issue issues ' +
+  'compare comparison ranking rank latest recent recently today yesterday month months years year week weeks chart graph ' +
+  'graphs charts plot table summary overview history trend trends number numbers value values readings reading ' +
+  'turbidity conductivity phosphorus phosphate phosphates nitrate nitrates nitrogen chloride hardness alkalinity bacteria ' +
+  'coliform salinity dissolved oxygen chlorophyll secchi clarity sediment nutrients house home cottage school work office').split(/\s+/))
+
+let vocabCache = { src: null, all: null }
+function allTokens(locations) {
+  if (vocabCache.src === locations) return vocabCache.all
+  const all = new Set()
+  for (const loc of locations || []) for (const t of tokens(loc?.name)) all.add(t)
+  vocabCache = { src: locations, all }
+  return all
+}
+
+// Damerau-Levenshtein distance with an early exit above `max`.
+function editDistance(a, b, max = 2) {
+  if (Math.abs(a.length - b.length) > max) return max + 1
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
+  for (let j = 1; j <= b.length; j++) d[0][j] = j
+  for (let i = 1; i <= a.length; i++) {
+    let rowMin = Infinity
+    for (let j = 1; j <= b.length; j++) {
+      const c = a[i - 1] === b[j - 1] ? 0 : 1
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+      rowMin = Math.min(rowMin, d[i][j])
+    }
+    if (rowMin > max) return max + 1
+  }
+  return d[a.length][b.length]
+}
+const allowedEdits = (t) => (t.length >= 8 ? 2 : t.length >= 5 ? 1 : 0)
+
+// Words in the question that could be a place name.
+function stripRegion(question) {
+  let q = ' ' + norm(question) + ' '
+  for (const p of PLACE_RE) q = q.replace(p.re, ' ') // drop "sault ste marie" etc.
+  return q.split(' ').filter(Boolean)
+}
+function candidateWords(question) {
+  const list = stripRegion(question)
+  const content = list.filter(t => !GENERIC.has(t) && !TOO_COMMON.has(t) && !QWORDS.has(t) && t.length > 2)
+  const short = content.length <= 2
+  return list.map((t, i) => ({ t, i })).filter(({ t, i }) =>
+    t.length >= 5 && !/\d/.test(t) && !GENERIC.has(t) && !TOO_COMMON.has(t) && !QWORDS.has(t) &&
+    !/^(my|our|your|his|her|their)$/.test(list[i - 1] || '') &&
+    (short || CUE.has(list[i - 1]) || WATERBODY.has(list[i + 1]) || WATERBODY.has(list[i - 1]))
+  ).map(x => x.t)
+}
+
+// Closest site-name word to a (possibly misspelled) word: same first letter,
+// within 1 edit (5-7 letters) or 2 edits (8+). Null if nothing is that close.
+function closestWord(t, locations) {
+  const idx = tokenIndex(locations)
+  const max = allowedEdits(t)
+  let best = null
+  for (const [w, locs] of idx) {
+    if (w[0] !== t[0] || Math.abs(w.length - t.length) > max) continue
+    const dist = editDistance(t, w, max)
+    if (dist > max) continue
+    if (!best || dist < best.dist || (dist === best.dist && locs.length > best.locs.length)) best = { word: w, dist, locs }
+  }
+  return best
+}
+
+const byRecent = (a, b) => String(b.last_observation_at || '').localeCompare(String(a.last_observation_at || ''))
+
+/**
+ * looseNameMatches(question, locations) → { matches, spelling }
+ *   matches: [{ loc, score, partial: true }]
+ *   spelling: [{ from, to }] when a misspelling was corrected
+ */
+let namesCache = { src: null, list: null }
+function paddedNames(locations) {
+  if (namesCache.src !== locations) namesCache = { src: locations, list: (locations || []).filter(l => l?.name).map(l => [l, ' ' + tokens(l.name).join(' ') + ' ']) }
+  return namesCache.list
+}
+
+function looseNameMatches(question, locations, { max = 4 } = {}) {
+  // Two-word names with short words ("Gros Cap"): an exact two-word phrase
+  // from the question that appears in only a few site names.
+  const list = stripRegion(question)
+  const plain = (t) => t.length > 2 && !GENERIC.has(t) && !TOO_COMMON.has(t) && !QWORDS.has(t) && !CUE.has(t) && !/\d/.test(t)
+  for (let i = 0; i < list.length - 1; i++) {
+    if (!plain(list[i]) || !plain(list[i + 1])) continue
+    const ph = ' ' + list[i] + ' ' + list[i + 1] + ' '
+    const hit = paddedNames(locations).filter(([, n]) => n.includes(ph)).map(([l]) => l)
+    if (hit.length && hit.length <= 6) return { matches: hit.sort(byRecent).slice(0, max).map(loc => ({ loc, score: 1, partial: true })), spelling: [] }
+  }
+  const idx = tokenIndex(locations)
+  const vocab = allTokens(locations)
+  let best = null
+  for (const t of candidateWords(question)) {
+    let hit = idx.get(t), spelling = null
+    if (!hit && !vocab.has(t)) {          // not a word in any site name → maybe a typo
+      const c = closestWord(t, locations)
+      if (c) { hit = c.locs; spelling = { from: t, to: c.word } }
+    }
+    if (!hit || hit.length > 6) continue  // a word in dozens of names identifies nothing
+    if (!best || hit.length < best.hit.length) best = { hit, spelling }
+  }
+  if (!best) return { matches: [], spelling: [] }
+  // Among the sites sharing that word, keep the ones whose names share the
+  // most other words with the question ("bellevue marina" → the marina only).
+  const qSet = new Set(tokens(question))
+  const overlap = (l) => tokens(l.name).filter(t => qSet.has(t) && !GENERIC.has(t)).length
+  const top = Math.max(...best.hit.map(overlap))
+  const keep = best.hit.filter(l => overlap(l) === top)
+  return {
+    matches: [...keep].sort(byRecent).slice(0, max).map(loc => ({ loc, score: 1, partial: true })),
+    spelling: best.spelling ? [best.spelling] : [],
+  }
+}
+
+// "Did you mean": site names closest to the question's place-like words, for
+// when nothing matched. Cheap: only scans the name-word index.
+function suggestSites(question, locations, { max = 4 } = {}) {
+  const out = []
+  for (const t of candidateWords(question)) {
+    const idx = tokenIndex(locations)
+    const max2 = allowedEdits(t) + 1
+    for (const [w, locs] of idx) {
+      if (w[0] !== t[0] || Math.abs(w.length - t.length) > max2) continue
+      const dist = editDistance(t, w, max2)
+      if (dist <= max2 && locs.length <= 12) out.push({ dist, locs })
+    }
+  }
+  out.sort((a, b) => a.dist - b.dist)
+  const seen = new Set(), names = []
+  for (const o of out) for (const l of [...o.locs].sort(byRecent)) {
+    if (seen.has(l.name)) continue
+    seen.add(l.name); names.push(l)
+    if (names.length >= max) return names
+  }
+  return names
 }
 
 // Places people ask about. Approximate town-centre coordinates; radius in km.
@@ -227,10 +389,10 @@ function sitesNear(region, locations, { params = [] } = {}) {
   return out
 }
 
-const DATA_WORDS = /\b(reading|readings|data|dataset|measure|measured|measurement|observ|sample|sampled|tested|result|results|value|values|level|levels|trend|trends|changed|change|increas|decreas|rising|falling|spike|spikes|high|highest|low|lowest|latest|recent|history|how many|how much|monitor|monitoring|record|recorded|site|sites|location|station|algae|bloom|ph|oxygen|conductiv|temperature|turbid|chloride|salin|hardness|alkalin|nitrat|phosph|e coli|clarity|equipment)/i
+const DATA_WORDS = /\b(reading|readings|data|dataset|measure|measured|measurement|observ|sample|sampled|tested|result|results|value|values|level|levels|trend|trends|changed|change|increas|decreas|rising|falling|spike|spikes|high|highest|low|lowest|latest|recent|history|how many|how much|monitor|monitoring|record|recorded|site|sites|location|station|worst|best|cleanest|dirtiest|healthiest|pollut|contamin|compare|rank|chart|graph|plot|algae|bloom|ph|oxygen|conductiv|temperature|turbid|chloride|salin|hardness|alkalin|nitrat|phosph|e coli|clarity|equipment)/i
 const wantsData = (q) => DATA_WORDS.test(String(q || ''))
 
 // Follow-ups like "how many readings here?" refer back to the site named earlier.
 const REFERS_BACK = /\b(this|that|the same|same) (site|location|place|creek|river|lake|spot|station)\b|\bhere\b|\bthere\b|\bit\b/i
 
-module.exports = { findSitesByName, findRegion, sitesNear, wantsData, REFERS_BACK, norm, distKm }
+module.exports = { findSitesByName, looseNameMatches, suggestSites, findRegion, sitesNear, wantsData, REFERS_BACK, norm, distKm, editDistance }

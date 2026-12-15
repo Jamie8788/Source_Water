@@ -14,6 +14,7 @@ import { Mic, MicOff, Send, Trash2, Volume2, VolumeX, Sparkles, Droplets } from 
 import NibiMascotLive from '../components/NibiMascotLive'
 import api from '../utils/api'
 import MarkdownLite from '../components/MarkdownLite'
+import AskChart from '../components/AskChart'
 import { speakAsNibi } from '../utils/voice'
 
 // ── Content ───────────────────────────────────────────────────────────────────
@@ -78,10 +79,23 @@ const CUSTOM_ANSWERS = [
   },
 ]
 
+// Canned answers only fire when the whole question is (nearly) one of the
+// preset questions. Anything with extra substance ("what sites are worst for
+// Sault Ste. Marie?", "how often should I test pH?") goes to the real AI,
+// which can look up the data.
+const FILLER = new Set(['the','a','an','is','are','do','does','did','you','your','this','that','in','on','of','to','me','my','i','we','us','please','pls','plz','can','could','would','tell','about','it','its','what','whats','which','there','here','have','has','got','hey','hi','hello','so','ok','okay','again','exactly','actually','now','ya','u','ur'])
+const normQ = (t) => (t || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean)
 function matchCustomAnswer(text) {
-  const q = text.toLowerCase()
+  const words = normQ(text)
+  if (!words.length || words.length > 12) return null
+  const joined = ' ' + words.join(' ') + ' '
   for (const row of CUSTOM_ANSWERS) {
-    if (row.keys.some(k => q.includes(k))) return row.content
+    for (const k of row.keys) {
+      const kw = normQ(k)
+      if (!joined.includes(' ' + kw.join(' ') + ' ')) continue
+      const extra = words.filter(w => !kw.includes(w))
+      if (extra.every(w => FILLER.has(w))) return row.content
+    }
   }
   return null
 }
@@ -182,7 +196,8 @@ function Bubble({ msg }) {
       style={{display:'flex',gap:10,flexDirection:isUser?'row-reverse':'row',alignItems:'flex-end'}}>
       {!isUser&&<div style={{width:32,height:32,borderRadius:'50%',flexShrink:0,background:'linear-gradient(135deg,#6366f1,#14b8a6)',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:900,fontSize:13,color:'#fff',boxShadow:'0 0 12px rgba(99,102,241,.4)'}}>W</div>}
       <div style={{maxWidth:'82%',padding:'11px 15px',borderRadius:isUser?'18px 18px 4px 18px':'18px 18px 18px 4px',background:isUser?'linear-gradient(135deg,#6366f1,#4338ca)':'rgba(255,255,255,.055)',border:isUser?'none':'1px solid rgba(255,255,255,.09)',backdropFilter:'blur(12px)',color:'rgba(255,255,255,.93)',fontSize:13.5,lineHeight:1.68,boxShadow:isUser?'0 4px 20px rgba(99,102,241,.35)':'0 2px 12px rgba(0,0,0,.25)'}}>
-        {isUser||msg.model==='curated'||!msg.model ? renderRichText(msg.content) : <div className="ask-md"><MarkdownLite text={msg.content}/></div>}
+        {isUser||msg.model==='curated'||!msg.model ? renderRichText(msg.content) : <div className="ask-md" style={{"--md-link":"#93c5fd"}}><MarkdownLite text={msg.content}/></div>}
+        {!isUser&&msg.chart&&<AskChart chart={msg.chart}/>}
         {Array.isArray(msg.sources)&&msg.sources.length>0&&(
           <div style={{marginTop:9,paddingTop:8,borderTop:'1px solid rgba(255,255,255,.08)',display:'flex',flexWrap:'wrap',gap:6,alignItems:'center'}}>
             <span style={{fontSize:10.5,opacity:.55,fontWeight:700,letterSpacing:'.04em'}}>DATA FROM</span>
@@ -338,7 +353,7 @@ export default function AskWater() {
         messages: hist.slice(-10).filter(m=>m.role==='user'||m.role==='assistant').map(m=>({role:m.role,content:m.content})),
       })
       const reply=stripEmojis(data.reply?.trim()||"Hmm, I had a brain bubble! Try again?")
-      setMessages(p=>[...p,{role:'assistant',content:reply,model:data.model,sources:data.sources,cached:data.cached}])
+      setMessages(p=>[...p,{role:'assistant',content:reply,model:data.model,sources:data.sources,chart:data.chart||null,cached:data.cached}])
       if (voiceRef.current) {
         speakText(reply)
       } else {

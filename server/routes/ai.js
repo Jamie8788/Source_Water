@@ -179,20 +179,23 @@ router.post('/public-chat', guard.publicBurst, async (req, res) => {
 // The server owns the prompt (it used to live in the browser). If the
 // question names a site, an area or follows up on a site, the real Water
 // Rangers readings are fetched and attached as a checked fact sheet.
-const ASK_VERSION = 'ask-v2'
+const ASK_VERSION = 'ask-v3'
 const askCache = guard.makeCache(3000, 6 * 3600 * 1000)
 
 const DATA_RULES = `SITE DATA RULES
 - Every site number, date or count must come from the DATA block. Never invent, estimate or round into new figures.
+- Only say "highest", "lowest", "most" or "worst" after checking every site in the DATA; never guess a direction (high/low) the DATA doesn't state.
 - Use the pre-computed results as given (medians, year-by-year values, Mann-Kendall trend test, QA checks). If the DATA says no clear trend or too few dates, say that; don't claim a trend.
+- When a trend comes with a caveat (e.g. "may be a seasonal pattern"), keep the caveat in your answer.
 - Point out values flagged as likely entry/unit errors instead of interpreting them. Zeros from test strips usually mean "below the lowest mark".
 - Qualitative observations (algae, clarity, odour, flow, water level) and volunteer notes are real data: use them with dates.
 - "Water Rangers automatic-QA" ranges are data-quality checks, not health limits. Don't call anything a WHO/CCME limit unless the DATA says so.
 - For an area, say how many sites exist and that you looked at the most recent few.
-- Only when the DATA contains site readings, end with one line: "**Open in Wet Lab** for charts and deeper analysis of this site." (or Site Map for areas).
+- Each site in the DATA has a [Wet Lab: /ai-lab?site=…] path. Link site names with it in Markdown, e.g. [Bellevue Marina](/ai-lab?site=…). Use only links given in the DATA; never make up a link.
+- Only when the DATA contains site readings, end with one line linking the main site, e.g. "[Open Bellevue Marina in Wet Lab](/ai-lab?site=…) for charts and deeper analysis." (for an area, one link to the site that stands out, or say Site Map).
 `
 
-function askSystemPrompt(dataBlock, siteCount) {
+function askSystemPrompt(dataBlock, siteCount, chart = null) {
   return `You are Water, the friendly, expert AI guide inside SOURCE Water, a freshwater monitoring and community-science platform managed by NORDIK Institute (Sault Ste. Marie, Ontario). You know freshwater science deeply and explain it simply.
 
 HOW TO ANSWER
@@ -203,6 +206,8 @@ HOW TO ANSWER
 - Format with light Markdown: **bold** key facts/numbers, short bullet lists, a small table (max 4 columns) only when comparing sites or values. No headings bigger than ###. No emojis. No LaTeX or math notation (write p = 0.02, not $p=0.02$).
 - Length: 60-180 words for most questions; up to ~300 if the user asks for detail, a summary or a write-up (e.g. "150 words").
 - Follow-ups refer to the earlier conversation; keep context.
+- People type fast: short, misspelled, all-caps or rude questions are normal. Work out the most likely meaning and answer it; if you had to guess, say what you assumed in a few words ("Assuming you mean the St. Marys River sites: …"). Ask a clarifying question only when you truly can't tell, and then offer 2-3 concrete options. Never comment on spelling or tone.
+- NEVER draw charts, graphs or maps with text, ASCII art, emoji bars or code blocks. If the user asks to see/show/plot data, the app draws a real chart from the data under your answer when a CHART line below says so; refer to it ("the chart below shows …"). If there is no CHART line, say a chart isn't available here and link Wet Lab (it has full charts) when a link is in the DATA.
 
 ${dataBlock ? '' : `NO SITE DATA was fetched for this question. Do not add an "Open in Wet Lab" line.
 - If the user asks for a specific site's readings, say you couldn't find that site by name and ask for the exact name as shown on Site Map, or a nearby town. Never guess.
@@ -217,7 +222,9 @@ ${dataBlock ? `
 ${DATA_RULES}
 
 DATA (fetched live from Water Rangers for this question):
-${dataBlock}` : ''}`
+${dataBlock}` : ''}${chart ? `
+
+CHART: the app is showing a real line chart of ${chart.label}${chart.unit ? ` (${chart.unit})` : ''}, every reading over time, for: ${chart.series.map(x => `${x.name} (${x.points.length} readings)`).join('; ')}. Refer to it; don't describe points that aren't in the DATA.` : ''}`
 }
 
 router.post('/ask', guard.askBurst, async (req, res) => {
@@ -239,7 +246,7 @@ router.post('/ask', guard.askBurst, async (req, res) => {
     const key = guard.hashKey([ASK_VERSION, turns.slice(-6), ctx.sig])
     const hit = askCache.get(key)
     if (hit) {
-      res.json({ reply: hit.text, model: hit.model, sources: ctx.sources, cached: true })
+      res.json({ reply: hit.text, model: hit.model, sources: ctx.sources, chart: ctx.chart || null, cached: true })
       return log({ provider: hit.model + ' (cached)', ok: true, response: hit.text })
     }
 
@@ -258,15 +265,15 @@ router.post('/ask', guard.askBurst, async (req, res) => {
     }
 
     const siteCount = (await helpers.getLocationsForAI().catch(() => [])).length
-    const messages = [{ role: 'system', content: askSystemPrompt(ctx.context, siteCount) }, ...turns]
+    const messages = [{ role: 'system', content: askSystemPrompt(ctx.context, siteCount, ctx.chart) }, ...turns]
     const result = await callAI(messages, { maxTokens: ctx.context ? 1100 : 800, temperature: 0.3 })
     if (!result) {
       await slot.release()
-      res.json({ reply: "I couldn't reach the AI just now. Please try again in a minute.", sources: ctx.sources })
+      res.json({ reply: "I couldn't reach the AI just now. Please try again in a minute.", sources: ctx.sources, chart: ctx.chart || null })
       return log({ provider: null, ok: false })
     }
     askCache.set(key, { text: result.text, model: result.model })
-    res.json({ reply: result.text, model: result.model, sources: ctx.sources, quota: slot.quota, ms: Date.now() - started })
+    res.json({ reply: result.text, model: result.model, sources: ctx.sources, chart: ctx.chart || null, quota: slot.quota, ms: Date.now() - started })
     log({ provider: result.model, ok: true, response: result.text })
   } catch (err) {
     console.error('[ask] error:', err)
