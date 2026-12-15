@@ -1878,6 +1878,7 @@ function AIEntry({ r }) {
   const who = r.display_name || r.username || (
     r.user_id === 'expired' ? 'Signed-in user (session had expired)'
     : r.user_id ? 'User ' + r.user_id
+    : r.response == null && !r.ok ? 'No user recorded (AI failed before this was fixed)'
     : r.response == null ? 'User not recorded (older entry)'
     : 'No sign-in sent (direct API call / test)')
   const isPreset = PRESET_QUESTIONS.has(String(r.prompt || '').trim())
