@@ -294,9 +294,13 @@ function buildSiteBrief(loc, observations, { question = '', compact = false } = 
   // per-minute token limits: only the asked-about parameters when there are any.
   const focusSeries = all.filter(isFocus)
   const ordered = compact && focusSeries.length ? focusSeries : [...focusSeries, ...all.filter(s => !isFocus(s))]
-  const blocks = ordered.map(s => numericBlock(s, { full: !compact && fullFor.has(s.key + '|' + s.unit), years, compact })).filter(Boolean)
+  const shown = ordered.map(s => ({ s, b: numericBlock(s, { full: !compact && fullFor.has(s.key + '|' + s.unit), years, compact }) }))
+    .filter(x => x.b).slice(0, compact ? 6 : 14)
   out.push(`\nMEASURED VALUES (computed from the readings; quote these, do not recompute):`)
-  out.push(blocks.length ? blocks.slice(0, compact ? 6 : 14).join('\n') : '- none in the selected period')
+  out.push(shown.length ? shown.map(x => x.b).join('\n') : '- none in the selected period')
+  // Say what was left out, so a missing block is never read as "not measured here".
+  const left = all.filter(s => !shown.some(x => x.s === s))
+  if (left.length) out.push(`- ALSO MEASURED here but not detailed above (values not shown; never say these weren't measured): ${left.map(s => `${pretty(s.key)} (${s.pts.length})`).join('; ')}.`)
 
   // Qualitative observations (algae, clarity, colour, odour, flow…).
   const qualKeys = Object.keys(g.qual).filter(k => (!/weather/.test(k) || focus.length === 0) && (!compact || !focus.length || focus.includes(k)))
