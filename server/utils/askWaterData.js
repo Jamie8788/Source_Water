@@ -73,9 +73,17 @@ async function buildAskContext({ question, history = [], helpers }) {
       if (r) { region = r; regionFromEarlier = true; break }
     }
   }
-  const topicText = q + ' ' + (followUp || regionFromEarlier ? userTurns.slice(-2).join(' ') : '')
+  // Short replies ("Bellevue Marina", "pH") answer the previous turn, so the
+  // previous question's topic (parameter, chart request) carries over.
+  const shortReply = q.trim().split(/\s+/).length <= 5
+  const topicText = q + ' ' + (followUp || regionFromEarlier ? userTurns.slice(-2).join(' ') : shortReply ? userTurns.slice(-1).join(' ') : '')
   const focus = focusParamsFor(topicText)
-  const wantChart = CHART_RE.test(q)
+  // A chart is drawn when this message asks for one, or when the conversation
+  // was already about a chart (the user asked for one, or the last answer
+  // showed or offered one) and this is a short reply like "Bellevue Marina".
+  const lastAnswer = [...history].reverse().find(m => m.role === 'assistant')?.content || ''
+  const wantChart = CHART_RE.test(q) ||
+    (shortReply && (CHART_RE.test(userTurns.slice(-1)[0] || '') || /\bchart\b/i.test(lastAnswer)))
   const wantRank = RANK_RE.test(topicText)
 
   // Area questions: "worst sites in Sault Ste. Marie", "conductivity around Elliot Lake".
