@@ -27,7 +27,9 @@ const QA_LABEL = {
 const PARAM_WORDS = [
   [/\bp\s?h\b|acidi|alkaline water/i, ['ph']],
   [/conductiv|\bec\b|salt|road salt/i, ['conductivity', 'chloride', 'salinity']],
-  [/dissolved oxygen|\boxygen\b|\bd\.?o\.?\b/i, ['oxygen']],
+  // "DO" only as an abbreviation: "d.o.", "DO levels", "low DO", "DO of 6";
+  // never the verb in "what do you know" / "WHAT DO YOU KNOW".
+  [/dissolved oxygen|\boxygen\b|\bd\.o\.?|\bdo\s+(levels?|readings?|values?|sat(uration)?|mg|%|trend|data)\b|\b(low|high|the|of|and|or|in|vs|with)\s+do\b(?!\s+(you|i|we|they|it|this|that|not|the|any|some|my|our|these|those|people|volunteers)\b)/i, ['oxygen']],
   [/water temp|temperature|\btemp\b|warm|cold/i, ['water_temperature', 'air_temperature']],
   [/air temp/i, ['air_temperature']],
   [/turbid|cloud|murk|sediment|clarity|secchi|clear/i, ['turbidity', 'clarity', 'secchi_depth']],
@@ -40,7 +42,7 @@ const PARAM_WORDS = [
   [/e\.?\s?coli|bacteri|coliform/i, ['e_coli', 'total_coliform', 'enterococci']],
   [/algae|algal|bloom|chlorophyll/i, ['algae', 'chlorophyll_a']],
   [/chlorine/i, ['chlorine']],
-  [/flow|level|depth/i, ['water_flow', 'water_level', 'water_depth', 'flow']],
+  [/flow|water level|lake level|river level|depth/i, ['water_flow', 'water_level', 'water_depth', 'flow']],
   [/smell|odou?r/i, ['odour']],
   [/colou?r/i, ['colour']],
   [/pollut|trash|garbage|litter|oil|foam|scum/i, ['pollution_sources', 'on_the_water_s_surface']],
@@ -314,4 +316,84 @@ function buildSiteBrief(loc, observations, { question = '', compact = false } = 
   return { text: out.join('\n'), stats: { observations: g.obs.length, first, last, focus, years } }
 }
 
-module.exports = { buildSiteBrief, focusParamsFor, yearsIn, digest, pretty }
+// ── Scorecard: one compact line per site, for "which sites are worst/best in
+// <area>?" questions. Compares readings with the few published aquatic-life
+// guidelines that apply to field data (CCME), not with drinking-water rules.
+// Counts are of individual readings; the model is told this is a data
+// comparison, not a health ranking.
+const GUIDE = {
+  ph: { test: (v) => v < 6.5 || v > 9.0, label: 'outside pH 6.5–9.0 (CCME aquatic life)', units: [''] },
+  oxygen: { test: (v) => v < 5.5, label: 'below 5.5 mg/L dissolved oxygen (CCME warm-water minimum)', units: ['mg/l'] },
+  chloride: { test: (v) => v > 120, label: 'above 120 mg/L chloride (CCME long-term)', units: ['mg/l'] },
+}
+const SCORE_KEYS = ['ph', 'oxygen', 'conductivity', 'water_temperature', 'chloride', 'turbidity', 'e_coli', 'total_phosphorus', 'phosphate', 'nitrate']
+
+function siteScorecard(loc, observations, { since = null } = {}) {
+  let obs = observations || []
+  if (since) obs = obs.filter(o => String(o.observed_at || '') >= since)
+  const g = digest(obs)
+  const name = loc?.name || 'Unnamed site'
+  if (!g.obs.length) return { name, visits: 0, text: `- ${name}: no observations${since ? ' in the period' : ''}.`, out: 0, checked: 0 }
+  const first = day(g.obs[0].observed_at), last = day(g.obs[g.obs.length - 1].observed_at)
+  const parts = [], outs = []
+  let out = 0, checked = 0, errors = 0
+  for (const key of SCORE_KEYS) {
+    const series = Object.values(g.numeric).filter(sr => sr.key === key).sort((a, b) => b.pts.length - a.pts.length)[0]
+    if (!series) continue
+    const vals = series.pts.map(p => p.v).filter(v => !implausible(key, series.unit, v))
+    errors += series.pts.length - vals.length
+    if (!vals.length) continue
+    const u = series.unit ? ' ' + series.unit : ''
+    parts.push(`${pretty(key)} median ${r3(median(vals))}${u} (n=${vals.length})`)
+    const gd = GUIDE[key]
+    if (gd && gd.units.includes(unitKey(series.unit))) {
+      const bad = vals.filter(gd.test).length
+      checked += vals.length; out += bad
+      // Say which side for pH, so nobody has to guess "high" or "low".
+      const side = key === 'ph' && bad ? ` (${vals.filter(v => v < 6.5).length} below 6.5, ${vals.filter(v => v > 9.0).length} above 9.0)` : ''
+      if (bad) outs.push(`${bad} of ${vals.length} ${gd.label}${side}`)
+    }
+  }
+  // Algae: visits where a volunteer recorded algae (not "no"/"none"/"not sure"), with the kinds seen.
+  const NOT_ALGAE = /^(no|none|not sure|unsure|absent|0|unknown|n\/a|na)$/
+  const algaeVisits = (g.qual.algae?.dated || []).filter(x => x.v.split(', ').some(v => !NOT_ALGAE.test(v))).length
+  const kinds = Object.entries(g.qual.algae?.counts || {}).filter(([v]) => !NOT_ALGAE.test(v) && v !== 'yes').map(([v, c]) => `${v} ×${c}`)
+  const algae = algaeVisits ? `${algaeVisits} of ${g.obs.length} visits${kinds.length ? ` (${kinds.slice(0, 4).join(', ')})` : ''}` : ''
+  const flagged = (g.qa.issue_detected || 0)
+  const text = `- ${name}: ${g.obs.length} visits, ${first} → ${last}. ` +
+    (parts.length ? parts.slice(0, 6).join('; ') + '. ' : 'No numeric readings. ') +
+    (checked ? (outs.length ? `Guideline checks: ${outs.join('; ')}.` : `Guideline checks: all ${checked} pH/oxygen/chloride readings inside the CCME ranges.`) : 'No pH/oxygen/chloride readings to check against guidelines.') +
+    (algae ? ` Algae recorded on ${algae}.` : '') +
+    (flagged ? ` ${flagged} visit(s) flagged "issue detected" by Water Rangers QA.` : '') +
+    (errors ? ` ${errors} likely data-entry error(s) left out.` : '')
+  return { name, visits: g.obs.length, last, out, checked, text }
+}
+
+// Chart data for the chat: one parameter, one line per site, every reading.
+// Picks the asked-about parameter, else the one most sites/readings share.
+// Units must match across sites (no mixing mg/L with %).
+function chartData(entries, focus = []) {
+  const per = entries.map(({ loc, obs }) => ({ loc, g: digest(obs || []) }))
+  const tally = {}
+  for (const { g } of per) for (const sr of Object.values(g.numeric)) {
+    const id = sr.key + '|' + sr.unit
+    tally[id] = tally[id] || { key: sr.key, unit: sr.unit, sites: 0, n: 0 }
+    tally[id].sites++; tally[id].n += sr.pts.length
+  }
+  const cands = Object.values(tally).filter(t => t.n >= 2 && !/air_temperature/.test(t.key))
+  if (!cands.length) return null
+  const rank = (t) => (focus.includes(t.key) ? 1e6 : 0) + t.sites * 1000 + t.n
+  const pick = cands.sort((a, b) => rank(b) - rank(a))[0]
+  // If the asked-about parameter wasn't measured, the busiest one is charted
+  // and the reply is told which parameter is shown.
+  const series = per.map(({ loc, g }) => {
+    const sr = g.numeric[pick.key + '|' + pick.unit]
+    if (!sr) return null
+    const pts = sr.pts.filter(p => !implausible(pick.key, pick.unit, p.v)).slice(-150).map(p => [p.d, r3(p.v)])
+    return pts.length ? { id: loc.id, name: loc.name, points: pts } : null
+  }).filter(Boolean).sort((a, b) => b.points.length - a.points.length).slice(0, 6)
+  if (!series.length) return null
+  return { param: pick.key, label: pretty(pick.key), unit: pick.unit || '', series }
+}
+
+module.exports = { buildSiteBrief, focusParamsFor, yearsIn, digest, pretty, siteScorecard, chartData }

@@ -6,6 +6,7 @@ import api from '../utils/api'
 import { useAuth } from '../context/AuthContext'
 import { useCMS } from '../context/CMSContext'
 import SponsorsPanel from '../components/admin/SponsorsPanel'
+import UsagePanel from '../components/admin/UsagePanel'
 import MarkdownLite from '../components/MarkdownLite'
 import {
   ShieldCheck, Users, AlertTriangle, Activity, BarChart2,
@@ -611,11 +612,12 @@ const LOG_ICONS = {
 function ActivityPanel() {
   const [logs, setLogs] = useState([])
 
-  useEffect(() => {
-    api.get('/admin/activity-log?limit=50').then(r => {
+  const load = () => {
+    api.get('/admin/activity-log?limit=100').then(r => {
       if (r.data.logs?.length) setLogs(r.data.logs)
     }).catch(() => {})
-  }, [])
+  }
+  useEffect(load, [])
 
   const timeAgo = (d) => {
     const diff = Date.now() - new Date(d)
@@ -632,7 +634,7 @@ function ActivityPanel() {
           <PulseDot color="#6366f1"/>
           <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Live Activity Stream</span>
         </div>
-        <button style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', cursor: 'pointer' }}>
+        <button onClick={load} style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', cursor: 'pointer' }}>
           <RefreshCw style={{ width: 12, height: 12 }}/> Refresh
         </button>
       </div>
@@ -1869,7 +1871,11 @@ function AIEntry({ r }) {
   const [showPrompt, setShowPrompt] = useState(false)
   const f = featureOf(r.kind === 'auto' ? 'param-explainer' : r.source)
   const isAuto = r.kind === 'auto'
-  const who = r.display_name || r.username || (r.user_id ? 'User ' + r.user_id : 'Visitor (not signed in)')
+  // Every app page needs a login, so a row with no user is either an older
+  // entry (the old code never recorded who asked) or a request whose sign-in
+  // token had expired. Say which, instead of calling them visitors.
+  const who = r.display_name || r.username || (r.user_id ? 'User ' + r.user_id
+    : (r.response == null ? 'User not recorded (older entry)' : 'Unidentified (sign-in had expired)'))
   const isPreset = PRESET_QUESTIONS.has(String(r.prompt || '').trim())
   const chip = (bg, fg, text, title) => (
     <span title={title} style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{text}</span>
@@ -2245,6 +2251,7 @@ const TABS = [
   { key: 'sponsors',    label: 'Sponsors',    icon: ImageIcon },
   { key: 'content',     label: 'CMS Content', icon: FileText },
   { key: 'activity',    label: 'Activity Log', icon: Activity },
+  { key: 'usage',       label: 'Usage',        icon: Clock },
   { key: 'aitracking',  label: 'AI Tracking', icon: Eye },
   { key: 'access',      label: 'Access Control', icon: Lock },
 ]
@@ -2308,6 +2315,7 @@ export default function AdminPage() {
         {tab === 'sponsors'  && <SponsorsPanel/>}
         {tab === 'content'   && <ContentPanel/>}
         {tab === 'activity'  && <ActivityPanel/>}
+        {tab === 'usage'     && <UsagePanel/>}
         {tab === 'aitracking' && <AITrackingPanel/>}
         {tab === 'access'     && <AccessControlPanel/>}
       </div>

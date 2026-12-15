@@ -589,6 +589,12 @@ function MLStatsPanel({ file, tableData }) {
         </div>
       </div>
 
+      {file.offline && (
+        <div style={{ fontSize: 11, color: '#94a3b8', background: 'rgba(148,163,184,0.08)', border: '1px solid rgba(148,163,184,0.18)', borderRadius: 8, padding: '7px 10px', lineHeight: 1.5 }}>
+          The automatic file check (risk score, column statistics) isn't available right now, so none is shown. You can still ask the AI about this file below.
+        </div>
+      )}
+
       {/* Risk + quality bar */}
       {(riskScore > 0 || dq) && (
         <div style={{ display: 'grid', gridTemplateColumns: riskScore > 0 && dq ? '1fr 1fr' : '1fr', gap: 8 }}>
@@ -741,6 +747,7 @@ export default function Reports() {
           name: file.name,
           _file: file,
           riskScore: 0, riskLevel: 'unknown', violations: 0, anomalies: 0, stats: {}, risk: {},
+          offline: true, // automatic file check didn't run; say so on the card
         }])
       }
     }

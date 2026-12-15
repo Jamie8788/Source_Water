@@ -5,9 +5,36 @@ const api = axios.create({
   timeout: 90000,
 })
 
-api.interceptors.request.use(config => {
+// Seconds until a JWT expires (null if it can't be read). Only used to decide
+// whether to refresh; the server still verifies every token.
+function secondsLeft(token) {
+  try {
+    const p = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    return typeof p.exp === 'number' ? p.exp - Date.now() / 1000 : null
+  } catch { return null }
+}
+
+let refreshing = null
+api.interceptors.request.use(async config => {
   // Prefer Supabase token, fallback to legacy JWT
-  const token = localStorage.getItem('sb_access_token') || localStorage.getItem('sw_token')
+  let token = localStorage.getItem('sb_access_token') || localStorage.getItem('sw_token')
+  // A tab left open past the Supabase token's 1-hour life still looks signed
+  // in, but routes that only *optionally* check sign-in (Ask Water, AI logs)
+  // would quietly treat the person as anonymous. Refresh first when it's
+  // expired or about to be. Only touches Supabase tokens, never legacy ones.
+  if (token && token === localStorage.getItem('sb_access_token')) {
+    const left = secondsLeft(token)
+    if (left !== null && left < 30) {
+      try {
+        refreshing = refreshing || import('../lib/supabase')
+          .then(({ supabase }) => supabase.auth.refreshSession())
+          .finally(() => { setTimeout(() => { refreshing = null }, 0) })
+        const { data } = await refreshing
+        const fresh = data?.session?.access_token
+        if (fresh) { localStorage.setItem('sb_access_token', fresh); token = fresh }
+      } catch (_) { /* fall through with the old token; the 401 handler below still applies */ }
+    }
+  }
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
