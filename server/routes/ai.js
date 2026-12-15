@@ -184,7 +184,7 @@ router.post('/public-chat', guard.publicBurst, async (req, res) => {
 // The server owns the prompt (it used to live in the browser). If the
 // question names a site, an area or follows up on a site, the real Water
 // Rangers readings are fetched and attached as a checked fact sheet.
-const ASK_VERSION = 'ask-v9'
+const ASK_VERSION = 'ask-v10'
 const askCache = guard.makeCache(3000, 6 * 3600 * 1000)
 
 const DATA_RULES = `SITE DATA RULES
@@ -195,6 +195,8 @@ const DATA_RULES = `SITE DATA RULES
 - Only say "highest", "lowest", "most" or "worst" after checking every site in the DATA; never guess a direction (high/low) the DATA doesn't state.
 - Use the pre-computed results as given (medians, year-by-year values, Mann-Kendall trend test, QA checks). If the DATA says no clear trend or too few dates, say that; don't claim a trend.
 - When a trend comes with a caveat (e.g. "may be a seasonal pattern"), keep the caveat in your answer.
+- Copy dates exactly as written in the DATA (year included). For visits, the date range is on the "Observations: N visits from … to …" line.
+- Only call something a QA flag if that site's "QA status" line counts "needs review" or "issue detected". "Unusual readings for this site" are not QA flags.
 - Point out values flagged as likely entry/unit errors instead of interpreting them. Zeros from test strips usually mean "below the lowest mark".
 - Qualitative observations (algae, clarity, odour, flow, water level) and volunteer notes are real data: use them with dates.
 - "Water Rangers automatic-QA" ranges are data-quality checks, not health limits. Don't call anything a WHO/CCME limit unless the DATA says so.
