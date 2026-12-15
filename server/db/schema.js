@@ -753,6 +753,36 @@ async function initSchema() {
     await db.exec(`CREATE INDEX IF NOT EXISTS idx_ai_prompts_kind_created ON ai_prompts (kind, created_at DESC)`).catch(() => {})
     await db.exec(`CREATE INDEX IF NOT EXISTS idx_ai_prompts_source_created ON ai_prompts (source, created_at DESC)`).catch(() => {})
 
+    // Activity tracking (routes/activity.js): sessions and time per tab per
+    // day. Small by design; old rows are deleted daily.
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        id SERIAL PRIMARY KEY,
+        session_key TEXT NOT NULL UNIQUE,
+        user_id TEXT NOT NULL,
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ended_at TIMESTAMPTZ,
+        seconds INTEGER NOT NULL DEFAULT 0,
+        pages INTEGER NOT NULL DEFAULT 0,
+        device TEXT
+      )
+    `)
+    await db.exec(`CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, started_at DESC)`).catch(() => {})
+    await db.exec(`CREATE INDEX IF NOT EXISTS idx_user_sessions_started ON user_sessions (started_at DESC)`).catch(() => {})
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS page_time_daily (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        path TEXT NOT NULL,
+        views INTEGER NOT NULL DEFAULT 0,
+        seconds INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (user_id, day, path)
+      )
+    `)
+    await db.exec(`CREATE INDEX IF NOT EXISTS idx_page_time_day ON page_time_daily (day)`).catch(() => {})
+
     // Access control: which features (tabs) each role / individual user may
     // use. Opt-out model — absence of a row means allowed. Enforced live.
     await db.exec(`
@@ -1211,6 +1241,31 @@ async function initSchema() {
         ok INTEGER NOT NULL DEFAULT 1,
         site TEXT,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+    `)
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_key TEXT NOT NULL UNIQUE,
+        user_id TEXT NOT NULL,
+        started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        ended_at TEXT,
+        seconds INTEGER NOT NULL DEFAULT 0,
+        pages INTEGER NOT NULL DEFAULT 0,
+        device TEXT
+      )
+    `)
+    await db.exec(`CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, started_at DESC)`)
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS page_time_daily (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        path TEXT NOT NULL,
+        views INTEGER NOT NULL DEFAULT 0,
+        seconds INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (user_id, day, path)
       )
     `)
     // SQLite has no ADD COLUMN IF NOT EXISTS — a duplicate-column error just means it's already there.
