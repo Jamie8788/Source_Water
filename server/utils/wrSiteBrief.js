@@ -300,7 +300,10 @@ function buildSiteBrief(loc, observations, { question = '', compact = false } = 
   out.push(shown.length ? shown.map(x => x.b).join('\n') : '- none in the selected period')
   // Say what was left out, so a missing block is never read as "not measured here".
   const left = all.filter(s => !shown.some(x => x.s === s))
-  if (left.length) out.push(`- ALSO MEASURED here but not detailed above (values not shown; never say these weren't measured): ${left.map(s => `${pretty(s.key)} (${s.pts.length})`).join('; ')}.`)
+  if (left.length) {
+    const latest = (s) => { const l = s.pts[s.pts.length - 1]; return `${pretty(s.key)} latest ${r3(l.v)}${s.unit ? ' ' + s.unit : ''} (${l.d}), ${s.pts.length} readings` }
+    out.push(`- ALSO MEASURED here (only the latest value is given; quote exactly, never invent other values for these): ${left.map(latest).join('; ')}.`)
+  }
 
   // Qualitative observations (algae, clarity, colour, odour, flow…).
   const qualKeys = Object.keys(g.qual).filter(k => (!/weather/.test(k) || focus.length === 0) && (!compact || !focus.length || focus.includes(k)))
