@@ -184,7 +184,7 @@ router.post('/public-chat', guard.publicBurst, async (req, res) => {
 // The server owns the prompt (it used to live in the browser). If the
 // question names a site, an area or follows up on a site, the real Water
 // Rangers readings are fetched and attached as a checked fact sheet.
-const ASK_VERSION = 'ask-v7'
+const ASK_VERSION = 'ask-v8'
 const askCache = guard.makeCache(3000, 6 * 3600 * 1000)
 
 const DATA_RULES = `SITE DATA RULES
