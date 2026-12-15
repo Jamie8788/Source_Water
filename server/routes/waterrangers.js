@@ -880,7 +880,7 @@ router.post('/agent', requireAuth, async (req, res) => {
     } catch (e) {
       console.log('[WR Agent] all AI providers failed:', e.message)
       // record the attempt (failed) — fire-and-forget, never blocks
-      logAiPrompt({ userId, source: 'wetlab-agent', prompt: question, provider: null, ok: false, site: siteName || 'global' })
+      logAiPrompt({ userId, source: 'wetlab-agent', prompt: question, provider: null, ok: false, response: '[no answer: all AI providers failed]', site: siteName || 'global' })
       // The AI never answered — give the reserved drop back so an outage
       // doesn't cost the user one of their daily questions.
       await refundDrop(userId)
