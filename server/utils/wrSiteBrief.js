@@ -267,6 +267,22 @@ function buildSiteBrief(loc, observations, { question = '', compact = false } = 
   }
   const first = day(g.obs[0].observed_at), last = day(g.obs[g.obs.length - 1].observed_at)
   out.push(`Observations: ${g.obs.length} visits from ${first} to ${last}.${years.length ? ` The question asks about ${years.join(', ')}; figures below are limited to ${years.length > 1 ? 'those years' : 'that year'}.` : ''}`)
+  // Reading counts, computed here so the model never adds numbers up itself.
+  // "Total readings" equals what Water Rangers' site page calls "Datapoints".
+  {
+    const per = {}
+    let numN = 0, qualN = 0
+    for (const o of g.obs) for (const r of (o.readings || [])) {
+      if (r.value == null || String(r.value).trim() === '') continue
+      const key = String(r.parameter || '').trim() || 'unknown'
+      per[key] = (per[key] || 0) + 1
+      if (!r.qualitative && /^\s*-?[\d.]+(e-?\d+)?\s*$/i.test(String(r.value))) numN++; else qualN++
+    }
+    const total = numN + qualN
+    const capped = (observations || []).length >= 300 ? ' (counted over the latest 300 visits loaded; the site may have more)' : ''
+    out.push(`READING COUNTS (exact; quote these, never add them up yourself): ${total.toLocaleString()} total readings${capped} = ${numN} measured values + ${qualN} recorded observations (weather, algae, clarity, colour, odour, flow…), across ${Object.keys(per).length} parameters.` +
+      (compact ? '' : ` Per parameter: ${Object.entries(per).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${pretty(k)} ${n}`).join('; ')}.`))
+  }
   out.push(`QA status of the observations: ${Object.entries(g.qa).map(([k, c]) => `${c} ${QA_LABEL[k] || k}`).join(', ')}.`)
 
   // Numeric parameters, busiest first; focus params always included in full.
