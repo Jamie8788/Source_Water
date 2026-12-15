@@ -426,8 +426,8 @@ function StatsStrip({ stats, guide, watch }) {
     { label: 'Range', value: `${fmt(stats.min)} – ${fmt(stats.max)}`, sub: unit, hint: 'Lowest to highest reading on record' },
     { label: 'Variability', value: `± ${fmt(stats.stddev)}${unit ? ' ' + unit : ''}`, hint: '1 standard deviation. Smaller = readings cluster tightly around the average.' },
     stats.pctInSafe != null && {
-      label: 'In safe range', value: `${fmt(stats.pctInSafe, 0)}%`, color: safePctColor,
-      hint: `% of readings inside the Health Canada / CCME guideline range (${guide.safe}${unit ? ' ' + unit : ''})`,
+      label: 'In expected range', value: `${fmt(stats.pctInSafe, 0)}%`, color: safePctColor,
+      hint: `% of readings inside Water Rangers' expected range (${guide.safe}${unit ? ' ' + unit : ''}). Outside it, WR's automatic QA flags the reading for review. A data check, not a health guideline.`,
     },
     {
       label: 'Trend (per week)', value: slopeText, color: slopeColor, IconC: slopeIcon,
@@ -479,9 +479,9 @@ function Interpretation({ stats, guide, watch }) {
   }
 
   if (stats.pctInSafe != null) {
-    if (stats.pctInSafe >= 95)      sentences.push(`${stats.pctInSafe.toFixed(0)}% of readings sit inside the safe guideline range — healthy.`)
-    else if (stats.pctInSafe >= 70) sentences.push(`${stats.pctInSafe.toFixed(0)}% inside the safe range, ${(100 - stats.pctInSafe).toFixed(0)}% outside — worth watching.`)
-    else                            sentences.push(`Only ${stats.pctInSafe.toFixed(0)}% of readings are inside the safe range — frequent excursions.`)
+    if (stats.pctInSafe >= 95)      sentences.push(`${stats.pctInSafe.toFixed(0)}% of readings sit inside Water Rangers' expected range — consistent readings.`)
+    else if (stats.pctInSafe >= 70) sentences.push(`${stats.pctInSafe.toFixed(0)}% inside Water Rangers' expected range, ${(100 - stats.pctInSafe).toFixed(0)}% outside — worth watching.`)
+    else                            sentences.push(`Only ${stats.pctInSafe.toFixed(0)}% of readings are inside Water Rangers' expected range — frequent excursions.`)
   }
 
   const anomalyN = stats.anomalyIdx?.size || 0
@@ -504,7 +504,7 @@ function Interpretation({ stats, guide, watch }) {
       <div style={{ fontSize: 12, color: 'var(--text)', lineHeight: 1.55 }}>{sentences.join(' ')}</div>
       {guide?.hint && (
         <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-          <strong style={{ color: 'var(--text)' }}>Guideline:</strong> {guide.hint}
+          <strong style={{ color: 'var(--text)' }}>Water Rangers reference:</strong> {guide.hint}
           {guide.typicalAlgoma && guide.typicalAlgoma !== '—' && <> · <strong style={{ color: 'var(--text)' }}>Typical Algoma:</strong> {guide.typicalAlgoma}</>}
         </div>
       )}
@@ -602,7 +602,7 @@ function WatchAnalysis({ watch, severityColor }) {
         </span>
         {safeRange && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ width: 12, height: 8, background: 'rgba(16,185,129,0.18)', border: '1px solid rgba(16,185,129,0.4)', borderRadius: 2 }}/> safe range
+            <span style={{ width: 12, height: 8, background: 'rgba(16,185,129,0.18)', border: '1px solid rgba(16,185,129,0.4)', borderRadius: 2 }}/> WR expected range
           </span>
         )}
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -783,7 +783,7 @@ function AlertCard({ alert, onExpand, expanded, siteRow }) {
       bits.push(`The latest ${param} reading at ${alert.site_name || 'this site'} is ${v}.`)
     }
     if (guide?.safe && guide.safe !== 'n/a' && guide.safe !== 'site-dependent') {
-      bits.push(`The reference safe range is ${guide.safe}${guide.unit ? ' ' + guide.unit : ''}.`)
+      bits.push(`Water Rangers' expected range is ${guide.safe}${guide.unit ? ' ' + guide.unit : ''} (readings outside it get flagged for review).`)
     }
     if (guide?.hint) bits.push(guide.hint)
     if (guide?.typicalAlgoma && guide.typicalAlgoma !== '—') {

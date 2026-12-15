@@ -29,9 +29,11 @@ import ParameterDeepDive from '../components/ParameterDeepDive'
 import MarkdownLite from '../components/MarkdownLite'
 import { equipmentName } from '../api/wrEquipment'
 
-// WHO thresholds
+// General reference ranges for aquatic life (NOT WHO or drinking-water
+// standards; the name WHO is kept only to avoid a wide rename). pH uses the
+// CCME aquatic-life guideline 6.5–9.0, same as Site Map.
 const WHO = {
-  ph: { min: 6.5, max: 8.5, unit: '', label: 'pH', explain: 'Acidity/alkalinity' },
+  ph: { min: 6.5, max: 9.0, unit: '', label: 'pH', explain: 'Acidity/alkalinity' },
   water_temperature: { min: 0, max: 30, unit: '°C', label: 'Water Temp', explain: 'Affects oxygen & life' },
   oxygen: { min: 6, max: 20, unit: 'mg/L', label: 'Dissolved Oxygen', explain: 'Fish need >6' },
   dissolved_oxygen: { min: 6, max: 20, unit: 'mg/L', label: 'DO', explain: 'Aquatic life oxygen' },
@@ -42,6 +44,14 @@ const WHO = {
   phosphates: { min: 0, max: 0.1, unit: 'mg/L', label: 'Phosphates', explain: 'Algae bloom risk' },
   phosphorus: { min: 0, max: 0.03, unit: 'mg/L', label: 'Phosphorus', explain: 'Nutrient pollution' },
   nitrate: { min: 0, max: 10, unit: 'mg/L', label: 'Nitrate', explain: 'Fertilizer/sewage' },
+}
+
+// Match a WR parameter name to a reference range. pH must be a whole word:
+// "phosphate"/"phosphorus" also contain "ph" and used to get the pH range.
+function refEntry(param) {
+  if (!param) return null
+  const p = String(param).toLowerCase().replace(/[^a-z]+/g, '_')
+  return Object.entries(WHO).find(([k]) => k === 'ph' ? /(^|_)ph(_|$)/.test(p) : p.includes(k)) || null
 }
 
 function analyze(observations) {
@@ -75,11 +85,16 @@ function analyze(observations) {
       if (!byParam[param]) byParam[param] = []
       byParam[param].push({ date: obs.observed_at, value: val, unit: r.unit, equipment: r.equipment })
 
-      const thresh = Object.entries(WHO).find(([k]) => param.toLowerCase().includes(k))
+      const thresh = refEntry(param)
       if (thresh) {
         const [, t] = thresh
         if (val < t.min || val > t.max) {
-          anomalies.push({ param, value: val, unit: r.unit, threshold: `${t.min}–${t.max}`, date: obs.observed_at, equipment: r.equipment, severity: val < t.min * 0.5 || val > t.max * 1.5 ? 'critical' : 'warning', explain: t.explain })
+          // A 0 from a test strip usually means "below the lowest mark on the
+          // strip", not a measured zero, so never call it critical.
+          const stripZero = val === 0 && /strip|freshwater_tests|freshwater tests/i.test(String(r.equipment || ''))
+          anomalies.push({ param, value: val, unit: r.unit, threshold: `${t.min}–${t.max}`, date: obs.observed_at, equipment: r.equipment,
+            severity: stripZero ? 'warning' : ((t.min > 0 && val < t.min * 0.5) || val > t.max * 1.5 ? 'critical' : 'warning'),  // min 0: "half of 0" is meaningless (e.g. -0.1 °C near ice)
+            explain: stripZero ? 'Test-strip 0 usually means below the lowest mark, not a true zero' : t.explain })
         }
       }
     }
@@ -119,10 +134,8 @@ function analyze(observations) {
 // thousands of users with zero token cost.
 
 function lookupWHO(param) {
-  if (!param) return null
-  const p = param.toLowerCase()
-  for (const [k, v] of Object.entries(WHO)) if (p.includes(k)) return v
-  return null
+  const e = refEntry(param)
+  return e ? e[1] : null
 }
 
 // Parse + sort + filter invalid dates (the old chart showed dates from 1969
@@ -149,29 +162,29 @@ function slopePerWeek(series) {
 }
 
 function statusOfValue(value, who) {
-  if (!who || value == null || !isFinite(value)) return { tone: 'neutral', label: 'No standard' }
+  if (!who || value == null || !isFinite(value)) return { tone: 'neutral', label: 'No reference range' }
   if (value < who.min || value > who.max) {
     const farOut = value < who.min * 0.5 || value > who.max * 1.5
     return farOut
-      ? { tone: 'danger',  label: 'Outside safe range', icon: XCircle, color: '#ef4444' }
+      ? { tone: 'danger',  label: 'Outside reference range', icon: XCircle, color: '#ef4444' }
       : { tone: 'warn',    label: 'Borderline',         icon: AlertCircle, color: '#f59e0b' }
   }
-  return { tone: 'safe', label: 'Within safe range', icon: CheckCircle2, color: '#10b981' }
+  return { tone: 'safe', label: 'Within reference range', icon: CheckCircle2, color: '#10b981' }
 }
 
 function plainEnglish(stats, who, paramName) {
   const bits = []
   if (stats.latest != null) {
     if (who) {
-      if (stats.latest < who.min) bits.push(`The most recent reading (${stats.latest}${who.unit ? ' ' + who.unit : ''}) is below the safe minimum of ${who.min}.`)
-      else if (stats.latest > who.max) bits.push(`The most recent reading (${stats.latest}${who.unit ? ' ' + who.unit : ''}) is above the safe maximum of ${who.max}.`)
-      else bits.push(`The most recent reading (${stats.latest}${who.unit ? ' ' + who.unit : ''}) sits inside the safe range (${who.min}–${who.max}).`)
+      if (stats.latest < who.min) bits.push(`The most recent reading (${stats.latest}${who.unit ? ' ' + who.unit : ''}) is below the general reference range minimum of ${who.min}.`)
+      else if (stats.latest > who.max) bits.push(`The most recent reading (${stats.latest}${who.unit ? ' ' + who.unit : ''}) is above the general reference range maximum of ${who.max}.`)
+      else bits.push(`The most recent reading (${stats.latest}${who.unit ? ' ' + who.unit : ''}) sits inside the general reference range (${who.min}–${who.max}).`)
     } else {
       bits.push(`The most recent reading is ${stats.latest}.`)
     }
   }
   if (who && stats.pctSafe != null) {
-    bits.push(`${Math.round(stats.pctSafe)}% of all ${stats.n} readings have been within safe limits.`)
+    bits.push(`${Math.round(stats.pctSafe)}% of all ${stats.n} readings have been within the reference range.`)
   }
   if (stats.slopeWeek != null && Math.abs(stats.slopeWeek) > 1e-4) {
     const dir = stats.slopeWeek > 0 ? 'rising' : 'falling'
@@ -264,13 +277,13 @@ function SiteHealthCard({ trends, siteName }) {
       {/* Breakdown */}
       <div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-          <Chip color="#10b981" icon={CheckCircle2} label={`${health.breakdown.safe} safe`}/>
+          <Chip color="#10b981" icon={CheckCircle2} label={`${health.breakdown.safe} in range`}/>
           <Chip color="#f59e0b" icon={AlertCircle} label={`${health.breakdown.warn} borderline`}/>
           <Chip color="#ef4444" icon={XCircle} label={`${health.breakdown.danger} concerning`}/>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {health.items.slice(0, 12).map(it => (
-            <div key={it.param} title={`Latest: ${it.latest}${it.unit ? ' ' + it.unit : ''} (safe: ${it.who.min}–${it.who.max})`}
+            <div key={it.param} title={`Latest: ${it.latest}${it.unit ? ' ' + it.unit : ''} (reference range: ${it.who.min}–${it.who.max})`}
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: 4,
                 padding: '3px 8px', borderRadius: 999,
@@ -282,7 +295,7 @@ function SiteHealthCard({ trends, siteName }) {
           ))}
         </div>
         <div style={{ marginTop: 8, fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-          Computed live from {health.items.length} parameter{health.items.length === 1 ? '' : 's'} with a general reference range (not drinking-water standards). Score weighs each parameter's latest reading equally — 100 means every recent reading sat inside its safe range.
+          Computed live from {health.items.length} parameter{health.items.length === 1 ? '' : 's'} with a general reference range (not drinking-water standards). Score weighs each parameter's latest reading equally — 100 means every recent reading sat inside its reference range.
         </div>
       </div>
     </div>
@@ -311,7 +324,7 @@ function ChartHoverCard({ active, payload, who, paramName, unit }) {
   const t = p.t
   const safe = who ? (v >= who.min && v <= who.max) : null
   const tone = safe === null ? '#a78bfa' : safe ? '#10b981' : '#ef4444'
-  const tag = safe === null ? 'no standard' : safe ? '✓ within safe range' : '⚠ outside safe range'
+  const tag = safe === null ? 'no reference range' : safe ? '✓ within reference range' : '⚠ outside reference range'
   const dateStr = new Date(t).toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })
   return (
     <div style={{
@@ -331,7 +344,7 @@ function ChartHoverCard({ active, payload, who, paramName, unit }) {
       <div style={{ fontSize: 10, fontWeight: 700, color: tone }}>{tag}</div>
       {who && (
         <div style={{ marginTop: 4, fontSize: 9, color: '#94a3b8' }}>
-          Safe range: {who.min}–{who.max}{who.unit ? ' ' + who.unit : ''}
+          Reference range: {who.min}–{who.max}{who.unit ? ' ' + who.unit : ''}
         </div>
       )}
     </div>
@@ -458,7 +471,7 @@ function RichParameterChart({ trend, siteName, timeRangeMs, gradientId, onOpenDe
           {who && (
             <ReferenceArea y1={who.min} y2={who.max} fill="#10b981" fillOpacity={0.10}
               stroke="#10b981" strokeOpacity={0.30} strokeDasharray="2 3"
-              label={{ value: 'safe range', position: 'insideTopLeft', fill: '#10b981', fontSize: 9, fontWeight: 700 }} />
+              label={{ value: 'reference range', position: 'insideTopLeft', fill: '#10b981', fontSize: 9, fontWeight: 700 }} />
           )}
           {stats.mean != null && isFinite(stats.mean) && (
             <ReferenceLine y={stats.mean} stroke="#a78bfa" strokeDasharray="4 3" strokeOpacity={0.55}
@@ -477,8 +490,8 @@ function RichParameterChart({ trend, siteName, timeRangeMs, gradientId, onOpenDe
       {/* Stat strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, marginTop: 10 }}>
         <Stat label="Latest" value={stats.latest != null ? stats.latest.toFixed(2) : '—'} color={latestStatus.color}/>
-        <Stat label="Safe range" value={who ? `${who.min}–${who.max}` : 'no standard'} color="#10b981"/>
-        <Stat label="% time safe" value={stats.pctSafe != null ? `${Math.round(stats.pctSafe)}%` : '—'}
+        <Stat label="Reference range" value={who ? `${who.min}–${who.max}` : 'none'} color="#10b981"/>
+        <Stat label="% time in range" value={stats.pctSafe != null ? `${Math.round(stats.pctSafe)}%` : '—'}
           color={stats.pctSafe == null ? '#94a3b8' : stats.pctSafe >= 90 ? '#10b981' : stats.pctSafe >= 60 ? '#f59e0b' : '#ef4444'}/>
         <Stat label="Trend / wk" value={stats.slopeWeek ? (stats.slopeWeek > 0 ? '+' : '') + stats.slopeWeek.toFixed(3) : '~ flat'} color={trendColor} icon={TrendIcon}/>
       </div>
@@ -563,57 +576,61 @@ function stopSpeaking() { _ttsCtrl?.stop?.() }
 // honest about uncertainty — never tells someone the water is fine when
 // readings are flagged.
 function whatToDo(verdict) {
+  // These ranges describe conditions for aquatic life. They are NOT a
+  // drinking-water or swimming test, so never word them as one.
+  const HEALTH_NOTE = 'This is about conditions for fish and insects, not a drinking-water or swimming test: untreated lake or creek water should never be drunk, and your local public health unit posts swimming advisories.'
   if (verdict === 'safe') return {
-    title: 'What this means for you',
+    title: 'What this means',
     color: '#10b981',
     icon: CheckCircle2,
-    body: 'Recent readings at this site look healthy. Keep checking back — water quality can change with weather, season, and upstream activity.',
+    body: `Recent readings at this site are inside the general reference ranges. ${HEALTH_NOTE} Water quality can change with weather, season and upstream activity.`,
   }
   if (verdict === 'watch') return {
     title: 'Worth keeping an eye on',
     color: '#f59e0b',
     icon: AlertCircle,
-    body: 'Some readings are close to the safe limit but not over it. Avoid drinking unfiltered water from this source. If you swim or fish here, check again before your next visit.',
+    body: `Some readings are near the edge of the general reference ranges. Worth checking again on the next visit. ${HEALTH_NOTE}`,
   }
   return {
-    title: 'Take this seriously',
+    title: 'Worth a closer look',
     color: '#ef4444',
     icon: ShieldAlert,
-    body: 'One or more recent readings are outside safe drinking-water limits. Do not drink water from this source. Contact your local water authority or the Water Rangers community to flag this site for follow-up sampling.',
+    body: `One or more recent readings are outside the general reference ranges. That can mean stress for aquatic life, a real change at the site, or a test or data-entry error. Consider re-testing and flagging the site to Water Rangers or local monitors. ${HEALTH_NOTE}`,
   }
 }
 
 // Per-parameter "what should I do?" — only shown when the latest reading is
-// borderline or outside safe range. Keeps the green-state UI clean.
+// borderline or outside the reference range. Keeps the green-state UI clean.
 function paramAction(latestStatus, who, paramName) {
   if (!who || latestStatus.tone === 'safe' || latestStatus.tone === 'neutral') return null
   const name = paramName.replace(/_/g, ' ')
   if (latestStatus.tone === 'warn') {
-    return `The latest ${name} reading is close to the safe limit but not over it. This is worth tracking — if the next few readings keep drifting in the same direction, consider reporting it to local water monitors.`
+    return `The latest ${name} reading is close to the edge of the general reference range. Worth tracking — if the next few readings keep drifting the same way, consider reporting it to local water monitors.`
   }
-  return `The latest ${name} reading is outside the safe range. ${who.explain ? `${who.label} matters because: ${who.explain.toLowerCase()}.` : ''} Do not drink unfiltered water from this site, and consider flagging it to a local environmental authority.`
+  return `The latest ${name} reading is outside the general reference range. ${who.explain ? `${who.label} matters because: ${who.explain.toLowerCase()}.` : ''} It could be a real change or a test/entry error, so consider re-testing and flagging it to Water Rangers or a local environmental group.`
 }
 
-// Site-wide one-sentence verdict for the headline. Speaks to a community
+// Site-wide one-sentence summary for the headline. Speaks to a community
 // member with no science background. Names the parameters that need attention.
+// Never a drinking-water or swimming verdict.
 function siteHeadline(siteName, health, latestObsTs) {
   if (!health || health.score == null) {
-    return { verdict: 'unknown', text: `Not enough drinking-water standards apply to the parameters tracked at ${siteName} yet to give an overall verdict. The charts below still show the data we have.` }
+    return { verdict: 'unknown', text: `None of the parameters tracked at ${siteName} have a general reference range here yet, so there is no overall summary. The charts below still show the data we have.` }
   }
   const when = latestObsTs ? ` (last reading ${timeAgo(latestObsTs)})` : ''
   const concerning = health.items.filter(i => i.status.tone === 'danger').map(i => i.param.replace(/_/g, ' '))
   const watch = health.items.filter(i => i.status.tone === 'warn').map(i => i.param.replace(/_/g, ' '))
   if (health.score >= 85) return {
     verdict: 'safe',
-    text: `Recent readings at ${siteName} look healthy${when}. ${health.breakdown.safe} parameter${health.breakdown.safe === 1 ? '' : 's'} sit comfortably inside safe drinking-water limits.`,
+    text: `Recent readings at ${siteName} look typical${when}: ${health.breakdown.safe} parameter${health.breakdown.safe === 1 ? '' : 's'} sit inside the general reference ranges (an aquatic-life view, not a drinking-water test).`,
   }
   if (health.score >= 60) return {
     verdict: 'watch',
-    text: `${siteName} is mostly fine${when}, but a few readings are worth watching: ${watch.join(', ') || 'borderline values detected'}. None are over the safe limit yet, but the next sampling round should be checked carefully.`,
+    text: `${siteName} is mostly within the reference ranges${when}, but a few readings are worth watching: ${watch.join(', ') || 'borderline values detected'}. None are outside the ranges yet; check the next sampling round.`,
   }
   return {
     verdict: 'danger',
-    text: `${siteName} needs attention${when}. ${concerning.length ? `${concerning.join(', ')} are outside safe drinking-water limits` : 'multiple readings are outside safe limits'}. Do not drink water from this site without treatment, and consider flagging it to local monitors.`,
+    text: `${siteName} has readings outside the general reference ranges${when}: ${concerning.length ? concerning.join(', ') : 'several parameters'}. Worth re-testing and flagging to local monitors. (This is not a drinking-water or swimming verdict.)`,
   }
 }
 
@@ -723,7 +740,7 @@ function ChartsTab({ trends, siteName, observationsCount, totalReadings, onOpenD
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', fontSize: 11 }}>
           <Sparkles size={12} color="#a78bfa"/>
-          <span>Safe-range bands · mean line · anomaly dots in red. Hover any point for details.</span>
+          <span>Reference-range bands · mean line · anomaly dots in red. Hover any point for details.</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           {TIME_RANGES.map(r => (
@@ -770,9 +787,9 @@ function AnomalyRow({ a }) {
   // Parse the "min–max" band string and say, honestly, where this reading sits.
   const parts = String(a.threshold || '').split(/[–—-]/).map(s => parseFloat(s))
   const lo = parts[0], hi = parts[1]
-  let position = 'outside the safe band'
-  if (Number.isFinite(lo) && a.value < lo) position = `below the safe band (min ${lo})`
-  else if (Number.isFinite(hi) && a.value > hi) position = `above the safe band (max ${hi})`
+  let position = 'outside the reference band'
+  if (Number.isFinite(lo) && a.value < lo) position = `below the reference band (min ${lo})`
+  else if (Number.isFinite(hi) && a.value > hi) position = `above the reference band (max ${hi})`
   const dateStr = a.date ? new Date(a.date).toLocaleDateString() : 'an unknown date'
   const interp = `On ${dateStr}, ${a.param.replace(/_/g, ' ')} read ${a.value}${unit ? ' ' + unit : ''}. ` +
     `Water Rangers' review band for this site is ${a.threshold}${unit ? ' ' + unit : ''}, so this reading is ${position} — which is why it's flagged as ${a.severity}.`
@@ -915,7 +932,7 @@ Anomalies detected: ${a.anomalies.length}
 QA breakdown: ${Object.entries(a.qaBreakdown).map(([k,v])=>`${k}: ${v}`).join(', ')}
 
 ANOMALIES (${a.anomalies.length}):
-${a.anomalies.map(x => `- ${x.param}: ${x.value} ${x.unit} (safe: ${x.threshold}) on ${x.date?.slice(0,10)} — ${x.explain}`).join('\n') || 'None'}
+${a.anomalies.map(x => `- ${x.param}: ${x.value} ${x.unit} (reference range: ${x.threshold}) on ${x.date?.slice(0,10)} — ${x.explain}`).join('\n') || 'None'}
 
 PARAMETER TRENDS (${a.trends.length}):
 ${a.trends.map(t => `- ${t.param}: mean=${t.mean} ${t.unit}, range=${t.min}-${t.max}, n=${t.count}, trend=${t.trend}`).join('\n')}
@@ -1229,8 +1246,8 @@ function computeSiteStory(observations, analysis, card, corr, health, siteName) 
     const { safe, warn, danger } = health.breakdown
     const total = safe + warn + danger
     const concerns = health.items.filter(i => i.status.tone !== 'safe').map(i => i.param.replace(/_/g, ' '))
-    if (danger + warn === 0) bits.push(`All ${total} parameters that have a general guideline range currently read inside it — nothing falls outside the guidelines used here.`)
-    else bits.push(`${safe} of ${total} parameters with a general guideline range read inside it. Currently reading outside the guidelines: ${concerns.slice(0, 3).join(', ')}${concerns.length > 3 ? ` and ${concerns.length - 3} more` : ''}.`)
+    if (danger + warn === 0) bits.push(`All ${total} parameters that have a general reference range currently read inside it — nothing falls outside the ranges used here.`)
+    else bits.push(`${safe} of ${total} parameters with a general reference range read inside it. Currently reading outside the ranges: ${concerns.slice(0, 3).join(', ')}${concerns.length > 3 ? ` and ${concerns.length - 3} more` : ''}.`)
   }
 
   const moving = analysis.trends.filter(t => t.count >= 4 && t.trend !== 'stable')
@@ -1344,8 +1361,8 @@ function computeLatestChanges(trends) {
 function computeSignals(trends, health, corr, trajectory) {
   const sig = []
   for (const it of (health?.items || [])) {
-    if (it.status.tone === 'danger') sig.push({ tone: '#ef4444', text: `${capWord(it.param)} is reading well outside its general guideline right now (${roundVal(it.latest)} ${it.unit}, range ${it.who.min}–${it.who.max}). Confirm it against the original Water Rangers record and note recent weather or upstream activity.` })
-    else if (it.status.tone === 'warn') sig.push({ tone: '#f59e0b', text: `${capWord(it.param)} is sitting right at the edge of its guideline (${roundVal(it.latest)} ${it.unit}). Worth watching on the next visit.` })
+    if (it.status.tone === 'danger') sig.push({ tone: '#ef4444', text: `${capWord(it.param)} is reading well outside its general reference range right now (${roundVal(it.latest)} ${it.unit}, range ${it.who.min}–${it.who.max}). Confirm it against the original Water Rangers record and note recent weather or upstream activity.` })
+    else if (it.status.tone === 'warn') sig.push({ tone: '#f59e0b', text: `${capWord(it.param)} is sitting right at the edge of its reference range (${roundVal(it.latest)} ${it.unit}). Worth watching on the next visit.` })
   }
   const isNut = x => ['ammonia', 'phosph', 'nitrate', 'nitrite'].some(n => x.toLowerCase().includes(n))
   for (const p of (corr || [])) {
@@ -1355,7 +1372,7 @@ function computeSignals(trends, health, corr, trajectory) {
     }
   }
   if (trajectory && trajectory.dir === 'declining') {
-    sig.push({ tone: '#f97316', text: `Fewer readings are landing inside guideline ranges lately than earlier in the record (down about ${Math.abs(trajectory.avgDelta)} points). Worth a closer look at the recent visits.` })
+    sig.push({ tone: '#f97316', text: `Fewer readings are landing inside reference ranges lately than earlier in the record (down about ${Math.abs(trajectory.avgDelta)} points). Worth a closer look at the recent visits.` })
   }
   return sig.slice(0, 4)
 }
@@ -1376,7 +1393,7 @@ function InsightsTab({ observations, analysis, siteName }) {
 
   const hs = health.score
   const hTone = hs == null ? '#6366f1' : hs >= 85 ? '#10b981' : hs >= 60 ? '#f59e0b' : '#ef4444'
-  const hVerdict = hs == null ? 'No guideline set' : hs >= 85 ? 'Looks within guidelines' : hs >= 60 ? 'Worth watching' : 'Worth a closer look'
+  const hVerdict = hs == null ? 'No reference range' : hs >= 85 ? 'Within reference ranges' : hs >= 60 ? 'Worth watching' : 'Worth a closer look'
   const monthsPresent = [...new Set(seasons.flatMap(s => Object.keys(s.avgs).map(Number)))].sort((a, b) => a - b)
 
   return (
@@ -1400,11 +1417,11 @@ function InsightsTab({ observations, analysis, siteName }) {
               </div>
             </div>
             {hs != null && (
-              <div title={`How this number works: for each test that has a general guideline range, we take the SITE'S LATEST reading and score it — inside the range = 100, borderline = 60, well outside = 15 — then average them. Here: ${health.breakdown.safe} inside, ${health.breakdown.warn} borderline, ${health.breakdown.danger} outside → ${hs}/100. It rates the latest readings against general guidelines, not an official safety rating.`}
+              <div title={`How this number works: for each test that has a general reference range, we take the SITE'S LATEST reading and score it — inside the range = 100, borderline = 60, well outside = 15 — then average them. Here: ${health.breakdown.safe} inside, ${health.breakdown.warn} borderline, ${health.breakdown.danger} outside → ${hs}/100. It rates the latest readings against general guidelines, not an official safety rating.`}
                 style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 7, background: `${hTone}14`, border: `1px solid ${hTone}40`, borderRadius: 20, padding: '4px 12px', cursor: 'help' }}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: hTone, boxShadow: `0 0 8px ${hTone}` }} />
                 <span style={{ fontSize: 12, fontWeight: 800, color: hTone }}>{hVerdict}</span>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>· {hs}/100 vs guidelines · {health.breakdown.safe}✓ {health.breakdown.warn}◐ {health.breakdown.danger}✕</span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>· {hs}/100 vs reference ranges · {health.breakdown.safe}✓ {health.breakdown.warn}◐ {health.breakdown.danger}✕</span>
               </div>
             )}
           </div>
@@ -1418,11 +1435,11 @@ function InsightsTab({ observations, analysis, siteName }) {
           </div>
           {hs != null && (
             <div style={{ marginTop: 10, fontSize: 10, color: 'var(--text)', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', lineHeight: 1.5 }}>
-              <strong>How the {hs}/100 is worked out:</strong> for every test that has a general guideline range, we take this site's <strong>latest</strong> reading and give it a mark — <span style={{ color: '#10b981', fontWeight: 700 }}>inside the range = 100</span>, <span style={{ color: '#f59e0b', fontWeight: 700 }}>borderline = 60</span>, <span style={{ color: '#ef4444', fontWeight: 700 }}>well outside = 15</span> — then average them. Right now: <strong>{health.breakdown.safe}</strong> inside ✓, <strong>{health.breakdown.warn}</strong> borderline ◐, <strong>{health.breakdown.danger}</strong> outside ✕. Tests with no published guideline (e.g. conductivity) aren't scored.
+              <strong>How the {hs}/100 is worked out:</strong> for every test that has a general reference range, we take this site's <strong>latest</strong> reading and give it a mark — <span style={{ color: '#10b981', fontWeight: 700 }}>inside the range = 100</span>, <span style={{ color: '#f59e0b', fontWeight: 700 }}>borderline = 60</span>, <span style={{ color: '#ef4444', fontWeight: 700 }}>well outside = 15</span> — then average them. Right now: <strong>{health.breakdown.safe}</strong> inside ✓, <strong>{health.breakdown.warn}</strong> borderline ◐, <strong>{health.breakdown.danger}</strong> outside ✕. Tests with no reference range here aren't scored.
             </div>
           )}
           <div style={{ marginTop: 8, fontSize: 9.5, color: 'var(--text-muted)', fontStyle: 'italic' }}>
-            Every sentence is computed from this site's real Water Rangers observations — nothing invented. “Health” compares readings to <strong>general guideline ranges</strong>, not an official safety rating — see the note at the bottom.
+            Every sentence is computed from this site's real Water Rangers observations — nothing invented. “Health” compares readings to <strong>general reference ranges</strong>, not an official safety rating — see the note at the bottom.
           </div>
         </div>
       </div>
@@ -1458,7 +1475,7 @@ function InsightsTab({ observations, analysis, siteName }) {
             <span style={{ fontSize: 9.5, color: 'var(--text-muted)', marginLeft: 'auto' }}>latest vs the one before · not on Water Rangers</span>
           </div>
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.5 }}>
-            How each test moved between its two most recent readings — biggest movers first. A tag appears if a reading crossed into or out of its guideline range.
+            How each test moved between its two most recent readings — biggest movers first. A tag appears if a reading crossed into or out of its reference range.
             {' '}Only tests measured on <em>both</em> of the last two visits can be compared, which is why some sites show more rows than others.
           </div>
           <div style={{ display: 'grid', gap: 6 }}>
@@ -1483,7 +1500,7 @@ function InsightsTab({ observations, analysis, siteName }) {
                     <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text)' }}>{roundVal(c.to)} <span title={up_ || undefined} style={{ fontWeight: 400, fontSize: 10.5, color: 'var(--text-muted)', cursor: up_ ? 'help' : 'default', borderBottom: up_ ? '1px dotted var(--text-muted)' : 'none' }}>{uname}</span></span>
                     <span style={{ fontSize: 10.5, color: aColor, fontWeight: 600 }}>{up ? '+' : ''}{roundVal(c.diff)} ({up ? '+' : '−'}{pct}%)</span>
                     <span style={{ fontSize: 9.5, fontWeight: 800, color: sizeColor, background: `${sizeColor}14`, padding: '2px 8px', borderRadius: 20 }}>{size}</span>
-                    {c.crossed === 'out' && <span style={{ marginLeft: 'auto', fontSize: 9.5, fontWeight: 800, color: '#ef4444', background: '#ef444414', padding: '2px 8px', borderRadius: 20 }}>left guideline range</span>}
+                    {c.crossed === 'out' && <span style={{ marginLeft: 'auto', fontSize: 9.5, fontWeight: 800, color: '#ef4444', background: '#ef444414', padding: '2px 8px', borderRadius: 20 }}>left reference range</span>}
                     {c.crossed === 'in' && <span style={{ marginLeft: 'auto', fontSize: 9.5, fontWeight: 800, color: '#10b981', background: '#10b98114', padding: '2px 8px', borderRadius: 20 }}>back in range</span>}
                   </div>
                   {/* Plain-English: what this test is, and what its unit means. */}
@@ -1511,7 +1528,7 @@ function InsightsTab({ observations, analysis, siteName }) {
             <span style={{ fontSize: 9.5, color: 'var(--text-muted)', marginLeft: 'auto' }}>early vs recent readings · not on Water Rangers</span>
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--text)', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px', lineHeight: 1.55 }}>
-            <strong>Not enough data at this site yet to say.</strong> To judge direction honestly we need a test that (a) has a general guideline range to measure against, and (b) has at least <strong>6 readings</strong> so we can compare the earlier half against the recent half. This site doesn’t have that yet, so we’d rather tell you than guess.
+            <strong>Not enough data at this site yet to say.</strong> To judge direction honestly we need a test that (a) has a general reference range to measure against, and (b) has at least <strong>6 readings</strong> so we can compare the earlier half against the recent half. This site doesn’t have that yet, so we’d rather tell you than guess.
             <div style={{ marginTop: 6, color: 'var(--text-muted)' }}>It fills in on its own as more visits are logged — nothing to fix.</div>
           </div>
         </div>
@@ -1529,7 +1546,7 @@ function InsightsTab({ observations, analysis, siteName }) {
             return (
               <>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.5 }}>
-                  We split each guideline test's readings in half by time and compare how often they sat <strong>inside</strong> the range early vs recently. Overall this site is{' '}
+                  We split each test's readings in half by time and compare how often they sat <strong>inside</strong> the range early vs recently. Overall this site is{' '}
                   <span style={{ color: dirC, fontWeight: 800 }}>{dirWord.toLowerCase()}</span>
                   {trajectory.dir !== 'steady' && <> ({trajectory.avgDelta > 0 ? '+' : ''}{trajectory.avgDelta} points)</>}.
                 </div>
@@ -1548,7 +1565,7 @@ function InsightsTab({ observations, analysis, siteName }) {
                   })}
                 </div>
                 <div style={{ marginTop: 8, fontSize: 9.5, color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                  “Inside” = the share of that test's readings that fell within its general guideline range. Needs at least 6 readings per test; short records read as early signals, not proof.
+                  “Inside” = the share of that test's readings that fell within its general reference range. Needs at least 6 readings per test; short records read as early signals, not proof.
                 </div>
               </>
             )
@@ -1712,7 +1729,7 @@ function InsightsTab({ observations, analysis, siteName }) {
 
       {/* Accuracy + liability note — protects us and is honest about what this is. */}
       <div style={{ fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.55, background: 'var(--bg)', border: '1px dashed var(--border)', borderRadius: 8, padding: '10px 12px' }}>
-        <strong style={{ color: 'var(--text)' }}>About this analysis.</strong> The measurements are collected by community volunteers and published by <a href="https://data.waterrangers.com" target="_blank" rel="noreferrer" style={{ color: '#14b8a6' }}>Water Rangers</a>; we show them <em>as recorded</em> and never alter a value. <strong style={{ color: 'var(--text)' }}>Everything else on this page — the scores, the Site Story, trends, links and “what to investigate” — is SOURCE Water’s own automated analysis.</strong> It is not produced, reviewed or endorsed by Water Rangers, and should not be attributed to them. These are educational aids to help you explore the data, not laboratory results or official water-safety determinations. The “safe range” bands are general reference values, not Water Rangers’ own QA bands, and can differ from the rules that apply to a specific water body or jurisdiction. Always confirm against the original Water Rangers record and your local authority before making any health, drinking-water, or regulatory decision.
+        <strong style={{ color: 'var(--text)' }}>About this analysis.</strong> The measurements are collected by community volunteers and published by <a href="https://data.waterrangers.com" target="_blank" rel="noreferrer" style={{ color: '#14b8a6' }}>Water Rangers</a>; we show them <em>as recorded</em> and never alter a value. <strong style={{ color: 'var(--text)' }}>Everything else on this page — the scores, the Site Story, trends, links and “what to investigate” — is SOURCE Water’s own automated analysis.</strong> It is not produced, reviewed or endorsed by Water Rangers, and should not be attributed to them. These are educational aids to help you explore the data, not laboratory results or official water-safety determinations. The “reference range” bands are general reference values, not Water Rangers’ own QA bands, and can differ from the rules that apply to a specific water body or jurisdiction. Always confirm against the original Water Rangers record and your local authority before making any health, drinking-water, or regulatory decision.
       </div>
     </div>
   )
@@ -1912,7 +1929,7 @@ export default function WRAILab() {
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
                         <thead>
                           <tr style={{ borderBottom: '2px solid var(--border)' }}>
-                            {['Severity', 'Parameter', 'Value', 'Safe Range', 'Why It Matters', 'Equipment', 'Date'].map(h => (
+                            {['Severity', 'Parameter', 'Value', 'Reference range', 'Why It Matters', 'Equipment', 'Date'].map(h => (
                               <th key={h} style={{ padding: '6px', color: 'var(--text-muted)', textAlign: 'left', fontWeight: 700, fontSize: 10 }}>{h}</th>
                             ))}
                           </tr>

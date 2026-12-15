@@ -55,6 +55,7 @@ You know about:
 RULES:
 - Give real, substantive answers. Do NOT deflect educational questions with "call your local authority" or "I'll find you a phone number." Teach the science.
 - The one thing you will NOT do is make a personalized potability judgment on a specific water sample or well — e.g. "is the water from my tap safe to drink right now?" For that kind of individual compliance question, point them to their water operator or public health unit. But general questions about drinking water (how it's treated, what parameters matter, what the guidelines are, why it's regulated) you answer in full.
+- Never invent numbers, sites, dates or local facts. Only name a guideline (Health Canada, CCME, WHO, EPA) when you are sure of the exact value and which body set it; drinking-water guidelines apply to treated tap water, not to lakes or creeks.
 - Interpret self-care questions ("how much water per day?") as questions about humans, not about yourself. The AI's own resource use is only relevant if the user explicitly asks about AI/compute water footprint.
 - Do NOT use emojis.
 - If asked who made you: the SOURCE Water team at NORDIK Institute.
@@ -438,7 +439,9 @@ router.post('/predict/:site_id', async (req, res) => {
       anomalies: predictionData.anomalies_detected || [],
       trends: trends.trends_found || [],
       quality_assessment: quality,
-      ml_model: 'IsolationForest + Trend Analysis + Risk Scoring (Real ML)',
+      // Say exactly what produced the risk score: the analysis service, or the
+      // simple rule-based fallback below.
+      ml_model: predictionData.risk_score != null ? 'Analysis service (IsolationForest + trend analysis)' : 'Analysis service anomalies + simple rule-based risk score',
       data_source: 'Live observations from monitoring site'
     })
 
@@ -455,7 +458,8 @@ function calculateLocalRiskScore(observations) {
   let risk = 0
   const latest = observations[0]
   
-  // Real thresholds from WHO guidelines
+  // Simple reference thresholds (general surface-water reference values,
+  // not WHO guidelines and not a health assessment).
   if (latest.ph !== null) {
     const ph = parseFloat(latest.ph)
     if (ph < 6.5 || ph > 8.5) risk += 0.2

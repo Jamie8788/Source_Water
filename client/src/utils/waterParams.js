@@ -1,4 +1,8 @@
-// Water parameter metadata — CCME aquatic-life and surface-water references ONLY.
+// Water parameter metadata — aquatic-life / surface-water reference bands.
+// SOURCES (be exact when describing these to users — see BAND_SOURCE below):
+//   pH 6.5–9.0 is the CCME freshwater aquatic-life guideline. The other
+//   bands are general ecological reference ranges (informed by CCME where
+//   noted), NOT official guidelines.
 // IMPORTANT: This file must NEVER reference drinking water guidelines, potability,
 // or any "safe for consumption" threshold. SOURCE Water is a surface-water /
 // aquatic-life platform and is explicitly out of scope for drinking-water compliance.
@@ -39,7 +43,9 @@ export const PARAM_META = {
     unit: ' NTU',
     short: 'Cloudiness from suspended particles (sediment, algae, organic matter).',
     aliases: ['turbidity', 'ntu'],
-    // CCME aquatic life: long-term change ≤ 8 NTU above background (clear flow)
+    // CCME aquatic life sets turbidity as a CHANGE above background (clear flow:
+    // +8 NTU short-term, +2 NTU long-term average), not fixed bands. These
+    // bands are general ecological reference ranges.
     ranges: [
       { min: 0,   max: 5,   label: 'Clear',              tone: 'safe',     note: 'Background for most Great Lakes tributaries',
         plain: 'Crystal-clear water — you can see straight to the bottom of a shallow stream. This is what a healthy creek or pristine lake looks like.' },
@@ -93,7 +99,9 @@ export const PARAM_META = {
     unit: ' mg/L',
     short: 'Oxygen gas dissolved in the water — what fish breathe.',
     aliases: ['dissolved_oxygen', 'do', 'oxygen', 'dissolved oxygen'],
-    // CCME aquatic life: ≥ 6 mg/L cold-water early life; ≥ 5.5 mg/L other life stages
+    // CCME aquatic-life minimums: warm-water 6 mg/L (early life) / 5.5 (other);
+    // cold-water 9.5 mg/L (early life) / 6.5 (other). Bands below are informed
+    // by that guidance but are a simplification.
     ranges: [
       { min: 0,   max: 2, label: 'Hypoxic',            tone: 'critical', note: 'Fish kill zone — most species suffocate',
         plain: 'Almost no oxygen left in the water. Fish suffocate within hours — this is what "dead zones" in lakes look like. Often happens when an algae bloom dies off and decomposing bacteria strip the oxygen out.' },
@@ -101,7 +109,7 @@ export const PARAM_META = {
         plain: 'Way too low for most fish. Only the toughest species — carp, catfish — can hang on, and even they only briefly. Eggs and young fish die first.' },
       { min: 4,   max: 6, label: 'Low — warning',      tone: 'warning',  note: 'Cold-water species (trout) stressed',
         plain: 'Below the safety bar for sensitive species. Trout and salmon start gasping. Hardier warm-water fish can still live here, but it\'s not a healthy ecosystem.' },
-      { min: 6,   max: 9, label: 'Aquatic-life OK',    tone: 'safe',     note: 'CCME surface-water reference (aquatic life)',
+      { min: 6,   max: 9, label: 'Aquatic-life OK',    tone: 'safe',     note: 'Meets CCME warm-water minimum (6 mg/L); cold-water early life needs 9.5',
         plain: 'Healthy oxygen levels — what most lakes and rivers look like when they\'re thriving. Trout, mayflies, and the full range of aquatic life are happy here.' },
       { min: 9,   max: 20,label: 'Saturated / super',  tone: 'safe',     note: 'Cold, turbulent, or supersaturated water',
         plain: 'Oxygen-rich, often cold and turbulent — think a fast mountain stream or a freshly mixed lake after fall turnover. Sometimes also seen in daytime when algae are pumping out oxygen via photosynthesis.' },
@@ -120,7 +128,8 @@ export const PARAM_META = {
     unit: ' µS/cm',
     short: 'Ability of water to carry electric current — proxy for dissolved ions (salts, minerals).',
     aliases: ['conductivity', 'specific conductance', 'ec'],
-    // CCME chloride guideline 120 mg/L chronic; conductivity ~800–1500 µS/cm often flags salt input
+    // No CCME conductivity guideline exists (CCME chloride: 120 mg/L chronic).
+    // Bands are general reference ranges; ~800–1500 µS/cm often flags salt input.
     ranges: [
       { min: 0,    max: 50,   label: 'Very soft',          tone: 'safe',    note: 'Pristine lakes on Canadian Shield',
         plain: 'Pristine, mineral-poor water — about as clean as rainwater. Typical of remote Canadian Shield lakes far from any human activity.' },
@@ -142,6 +151,17 @@ export const PARAM_META = {
     measured: 'Field: conductivity meter. Often reported at 25°C reference temperature.',
   },
 }
+
+// Where each parameter's coloured bands come from. Show this wherever bands
+// are explained, so nothing is called a guideline that isn't one.
+export const BAND_SOURCE = {
+  ph: { short: 'CCME guideline', long: 'The green band (6.5–9.0) is the CCME freshwater aquatic-life guideline.' },
+  dissolved_oxygen: { short: 'informed by CCME', long: 'Bands are informed by CCME oxygen minimums for aquatic life (6 mg/L warm-water, 9.5 mg/L cold-water early life stages), simplified.' },
+  turbidity: { short: 'reference range', long: 'General ecological reference ranges. CCME sets turbidity only as a change above natural background, so there is no fixed CCME band.' },
+  temperature: { short: 'reference range', long: 'General ecological reference ranges based on fish tolerance (e.g. trout). Not an official guideline.' },
+  conductivity: { short: 'reference range', long: 'General reference ranges. There is no CCME guideline for conductivity.' },
+}
+export const bandSourceOf = (key) => BAND_SOURCE[key] || { short: 'reference range', long: 'General ecological reference ranges, not an official guideline.' }
 
 export const PARAM_ORDER = ['ph', 'turbidity', 'temperature', 'dissolved_oxygen', 'conductivity']
 

@@ -258,7 +258,7 @@ export default function CompareDrawer({
 
             <div style={{ marginTop: 12, fontSize: 11, color: '#94a3b8', lineHeight: 1.5 }}>
               Showing <strong style={{ color: '#cbd5e1' }}>{paramRows.length}</strong> parameter{paramRows.length !== 1 ? 's' : ''} returned by Water Rangers for these sites.
-              Green-highlighted column = the site sitting in the healthier CCME aquatic-life band for that parameter (only computed for parameters with published guideline bands).
+              Green-highlighted column = the site sitting in the healthier aquatic-life reference band for that parameter (only pH's band is an official CCME guideline; only computed for parameters with reference bands).
               "—" means no reading at that site for that parameter.
             </div>
           </div>
@@ -340,7 +340,7 @@ function Scoreboard({ siteA, siteB, paramRows, obsA, obsB }) {
         fontSize: 11.5, color: '#94a3b8',
       }}>
         Comparing all {paramRows.length} parameter{paramRows.length !== 1 ? 's' : ''}.
-        {banded > 0 ? ' Safety scoreboard appears once both sites have readings for the same banded parameter (pH, turbidity, water temperature, dissolved oxygen, conductivity).' : ''}
+        {banded > 0 ? ' Aquatic-life scoreboard appears once both sites have readings for the same banded parameter (pH, turbidity, water temperature, dissolved oxygen, conductivity).' : ''}
       </div>
     )
   }
@@ -362,7 +362,7 @@ function Scoreboard({ siteA, siteB, paramRows, obsA, obsB }) {
       <div style={{ fontSize: 11, color: '#94a3b8' }}>
         {leadName == null
           ? `Even — ${comparable} banded parameter${comparable !== 1 ? 's' : ''} comparable`
-          : `${leadName} sits in the safer band on ${Math.max(scoreA, scoreB)} of ${comparable} banded parameter${comparable !== 1 ? 's' : ''}`}
+          : `${leadName} sits in the healthier band on ${Math.max(scoreA, scoreB)} of ${comparable} banded parameter${comparable !== 1 ? 's' : ''}`}
       </div>
     </div>
   )
@@ -410,7 +410,7 @@ function ParamRow({ label, unit, a, ca, b, cb, winner, banded }) {
         <span style={{ wordBreak: 'break-word' }}>{label}</span>
         {!banded && (
           <span style={{ fontSize: 10, fontWeight: 500, color: '#64748b', marginTop: 2 }}>
-            raw value · no CCME band
+            raw value · no reference band
           </span>
         )}
       </div>

@@ -267,7 +267,7 @@ function explainNumeric(name, info, paramKey) {
         : pctSafe >= 40 ? 'mixed'
         : 'concerning'
       safetyVerdict = { tone: verdict, pctSafe, warnCount, critCount }
-      text += ` Safe range for aquatic life: ${safeRange}. ${pctSafe}% of readings sit inside it.`
+      text += ` Healthy (green) reference range for aquatic life: ${safeRange}. ${pctSafe}% of readings sit inside it.`
     }
   }
   return { text, safetyVerdict, safeRange, pctSafe }
@@ -303,10 +303,10 @@ function overallSafetyVerdict(perColumnVerdicts) {
   if (!banded.length) return null
   const avgPct = banded.reduce((a, v) => a + v.pctSafe, 0) / banded.length
   const minPct = Math.min(...banded.map(v => v.pctSafe))
-  if (minPct >= 95) return { tone: 'safe', text: `All ${banded.length} matched parameter${banded.length !== 1 ? 's' : ''} are 95%+ inside their safe range.` }
-  if (minPct >= 70) return { tone: 'mostly-safe', text: `${banded.length} matched parameter${banded.length !== 1 ? 's' : ''} mostly safe (lowest ${Math.round(minPct)}% in range). Worth checking the outliers.` }
-  if (avgPct >= 40)  return { tone: 'mixed', text: `Mixed picture — average ${Math.round(avgPct)}% of readings sit in the safe band across matched parameters.` }
-  return { tone: 'concerning', text: `Concerning — average only ${Math.round(avgPct)}% of readings inside safe ranges. Investigation recommended.` }
+  if (minPct >= 95) return { tone: 'safe', text: `All ${banded.length} matched parameter${banded.length !== 1 ? 's' : ''} are 95%+ inside their healthy reference range.` }
+  if (minPct >= 70) return { tone: 'mostly-safe', text: `${banded.length} matched parameter${banded.length !== 1 ? 's' : ''} mostly in range (lowest ${Math.round(minPct)}% in range). Worth checking the outliers.` }
+  if (avgPct >= 40)  return { tone: 'mixed', text: `Mixed picture — average ${Math.round(avgPct)}% of readings sit in the healthy band across matched parameters.` }
+  return { tone: 'concerning', text: `Concerning — average only ${Math.round(avgPct)}% of readings inside the healthy reference ranges. Worth a closer look.` }
 }
 
 // ── long-format pivot ─────────────────────────────────────────────────────
@@ -905,13 +905,13 @@ function summarizeForLLM(analysis, filename, sampleRows) {
 function buildSuggestions(analysis) {
   const out = []
   const matched = analysis.numericCols.filter(c => analysis.profile[c]?.paramKey)
-  if (analysis.overallSafety) out.push(`Is this water safe overall? Why?`)
+  if (analysis.overallSafety) out.push(`What does this data say about conditions for aquatic life?`)
   if (matched.length) out.push(`Which ${matched[0]} readings are concerning, and when?`)
   const conc = analysis.numericCols.find(c => {
     const v = analysis.profile[c]?.explanation?.safetyVerdict
     return v && (v.tone === 'concerning' || v.tone === 'mixed')
   })
-  if (conc) out.push(`Why might ${conc} be outside the safe range?`)
+  if (conc) out.push(`Why might ${conc} be outside the healthy range?`)
   if ((analysis.correlationInsights || []).length) out.push(`What does the link between ${analysis.correlationInsights[0].a} and ${analysis.correlationInsights[0].b} mean?`)
   if (analysis.dateSpan && analysis.dateSpan.days > 30) out.push(`Are values trending up or down over time?`)
   if (out.length < 4 && analysis.numericCols.length) out.push(`Summarise this dataset for someone who isn't a scientist.`)
@@ -1123,8 +1123,8 @@ function AskAboutDataset({ analysis, filename }) {
 // Small coloured pill summarising one column's safe-range coverage.
 function SafetyChip({ verdict }) {
   const styles = {
-    safe:        { bg: 'rgba(34,197,94,0.14)',  bd: 'rgba(34,197,94,0.4)',  fg: '#86efac', emoji: '✓', text: 'In safe range' },
-    'mostly-safe':{ bg: 'rgba(132,204,22,0.14)',bd: 'rgba(132,204,22,0.4)', fg: '#bef264', emoji: '✓', text: 'Mostly safe' },
+    safe:        { bg: 'rgba(34,197,94,0.14)',  bd: 'rgba(34,197,94,0.4)',  fg: '#86efac', emoji: '✓', text: 'In healthy range' },
+    'mostly-safe':{ bg: 'rgba(132,204,22,0.14)',bd: 'rgba(132,204,22,0.4)', fg: '#bef264', emoji: '✓', text: 'Mostly in range' },
     mixed:       { bg: 'rgba(251,191,36,0.14)', bd: 'rgba(251,191,36,0.4)', fg: '#fcd34d', emoji: '⚠', text: 'Mixed — watch' },
     concerning:  { bg: 'rgba(239,68,68,0.14)',  bd: 'rgba(239,68,68,0.4)',  fg: '#fca5a5', emoji: '⚠', text: 'Concerning' },
   }
@@ -1135,7 +1135,7 @@ function SafetyChip({ verdict }) {
       padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700,
       background: s.bg, border: `1px solid ${s.bd}`, color: s.fg,
     }}>
-      {s.emoji} {s.text} · {verdict.pctSafe}% in safe range
+      {s.emoji} {s.text} · {verdict.pctSafe}% in healthy range
       {verdict.critCount > 0 && <span style={{ marginLeft: 4, color: '#fca5a5' }}>· {verdict.critCount} critical</span>}
     </div>
   )
@@ -1168,14 +1168,14 @@ function QuickTakeaways({ analysis }) {
         </li>
         {matchedCount > 0 && (
           <li>
-            <strong>{matchedCount}</strong> column{matchedCount !== 1 ? 's' : ''} matched a SOURCE Water safety band
+            <strong>{matchedCount}</strong> column{matchedCount !== 1 ? 's' : ''} matched an aquatic-life reference band (only pH's is an official CCME guideline)
             (pH, turbidity, temperature, dissolved oxygen, conductivity).
           </li>
         )}
         {safety && (
           <li>
             <Shield size={11} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 4, color: safety.tone === 'safe' ? '#86efac' : safety.tone === 'concerning' ? '#fca5a5' : '#fcd34d' }}/>
-            <strong>Safety roll-up:</strong> {safety.text}
+            <strong>Aquatic-life roll-up:</strong> {safety.text}
           </li>
         )}
         {totalAnomalies > 0 && (
