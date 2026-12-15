@@ -134,6 +134,11 @@ function softUserId(req) {
   })
 }
 
+// Who to record in the AI log: the user id; 'expired' when a sign-in token
+// was sent but no longer works; null when no sign-in was sent at all (e.g. a
+// direct API call). The admin feed labels these three cases separately.
+const logWho = (req, id) => id != null ? id : (req.headers.authorization ? 'expired' : null)
+
 // POST /api/ai/public-chat — no auth; used by the parameter explainer, Dataset
 // analyzer, Data explorer, Research hub and the assistant widget. Guarded by a
 // per-IP burst limit and the global daily budget; identical requests (e.g. the
@@ -147,7 +152,7 @@ router.post('/public-chat', guard.publicBurst, async (req, res) => {
     const messages = guard.clampMessages(req.body.messages, { maxTurns: 12, maxChars: 4000, systemMaxChars: 30000 })
     if (!messages.some(m => m.role !== 'system')) return res.status(400).json({ error: 'messages required' })
     const maxTokens = Math.min(Math.max(parseInt(req.body.max_tokens, 10) || 900, 200), 1500)
-    const log = (extra) => softUserId(req).then(userId => logAiPrompt({ userId, source: src, prompt: lastUserMsg(messages), label, ...extra }))
+    const log = (extra) => softUserId(req).then(userId => logAiPrompt({ userId: logWho(req, userId), source: src, prompt: lastUserMsg(messages), label, ...extra }))
 
     const key = guard.hashKey(['pc1', messages, maxTokens])
     const hit = publicCache.get(key)
@@ -248,7 +253,7 @@ router.post('/ask', guard.askBurst, async (req, res) => {
     try { ctx = await Promise.race([buildAskContext({ question, history: turns.slice(0, -1), helpers }), new Promise((_, r) => setTimeout(() => r(new Error('data timeout')), 12000))]) }
     catch (e) { console.log('[ask] data lookup failed:', e.message); ctx = { ...ctx, context: 'SITE DATA STATUS: looking up site data timed out this time. Answer generally and suggest retrying or opening Wet Lab.' } }
 
-    const log = (extra) => logAiPrompt({ userId, source: 'ask-water-public', prompt: question, site: ctx.label, ...extra })
+    const log = (extra) => logAiPrompt({ userId: logWho(req, userId), source: 'ask-water-public', prompt: question, site: ctx.label, ...extra })
     const key = guard.hashKey([ASK_VERSION, turns.slice(-6), ctx.sig])
     const hit = askCache.get(key)
     if (hit) {
@@ -297,7 +302,7 @@ router.post('/log', (req, res) => {
   if (typeof prompt === 'string' && prompt.trim()) {
     const src = PUBLIC_SOURCES.has(source) ? source : 'ask-water-public'
     softUserId(req).then(userId => logAiPrompt({
-      userId,
+      userId: logWho(req, userId),
       source: src,
       prompt,
       provider: String(provider || 'curated').slice(0, 60),
