@@ -21,18 +21,22 @@ import PageAmbience from '../components/layout/PageAmbience'
 const TABS = [
   { id: 'scanner',  icon: Scan,        label: 'AI Scanner',  color: '#6366f1' },
   { id: 'live',     icon: Waves,       label: 'Live Data',   color: '#0ea5e9' },
-  { id: 'ml',       icon: Brain,       label: 'ML Intel',    color: '#a855f7' },
+  // 'ML Intel' tab removed from the menu: its scores were random numbers
+  // labelled as ML predictions (incl. a made-up E. coli probability). The
+  // component is kept below, unreachable, until a real model exists.
   { id: 'datasets', icon: Database,    label: 'Datasets',    color: '#10b981' },
 ]
 
-const WHO_LIMITS = { ph: [6.5,8.5], turbidity_ntu: [0,4], dissolved_oxygen_mgl: [6,null], nitrates_mgl: [0,10], phosphorus_mgl: [0,0.1] }
+// General reference ranges for colouring extracted values (not WHO limits,
+// not a drinking-water or safety assessment).
+const REF_LIMITS = { ph: [6.5,8.5], turbidity_ntu: [0,4], dissolved_oxygen_mgl: [6,null], nitrates_mgl: [0,10], phosphorus_mgl: [0,0.1] }
 
 const DATASETS = [
   { name: 'Water Rangers Observations', url: 'https://waterrangers.com/map/', desc: 'Canadian community water monitoring data', icon: '🍁', tag: 'Canada' },
   { name: 'ECCC Hydrometric Data', url: 'https://wateroffice.ec.gc.ca/', desc: 'Real-time river & lake levels across Canada', icon: '🌊', tag: 'Canada' },
   { name: 'Ontario Drinking Water Surveillance', url: 'https://data.ontario.ca/dataset/drinking-water-surveillance', desc: 'Ontario municipal water quality records', icon: '🔬', tag: 'Ontario' },
   { name: 'GLERL Great Lakes Data', url: 'https://www.glerl.noaa.gov/data/', desc: 'Great Lakes water temps, ice, levels', icon: '🗺️', tag: 'Great Lakes' },
-  { name: 'EPA Water Quality Portal', url: 'https://waterqualitydata.us/', desc: 'US/Canada border water quality monitoring', icon: '🧪', tag: 'Cross-border' },
+  { name: 'EPA Water Quality Portal', url: 'https://waterqualitydata.us/', desc: 'US water-quality samples from USGS, EPA and state agencies', icon: '🧪', tag: 'Cross-border' },
   { name: 'Global Runoff Data Centre', url: 'https://www.bafg.de/GRDC/', desc: 'River discharge data worldwide', icon: '📊', tag: 'Global' },
   { name: 'Algoma Public Health Reports', url: 'https://www.algomapublichealth.com/', desc: 'Sault Ste. Marie area water advisories', icon: '🏥', tag: 'Sault' },
   { name: 'USGS Water Resources', url: 'https://waterdata.usgs.gov/nwis', desc: 'Real-time US water quality gauges', icon: '🇺🇸', tag: 'USA' },
@@ -52,7 +56,7 @@ function riskLabel(score) {
   return 'SAFE'
 }
 function paramStatus(key, val) {
-  const lim = WHO_LIMITS[key]
+  const lim = REF_LIMITS[key]
   if (!lim || val == null) return 'unknown'
   const [lo, hi] = lim
   if (lo != null && val < lo) return 'low'
@@ -140,7 +144,7 @@ function ScannerTab() {
       setLoading(true)
       try {
         const { data } = await api.post('/research/chat', {
-          message: 'Please analyze this water quality image. Extract ALL parameters you can find (pH, temperature, turbidity, dissolved oxygen, nitrates, conductivity, phosphorus, and any others visible), compare each against WHO/Health Canada standards, give an overall water quality verdict, and flag any concerns.',
+          message: 'Please analyze this water quality image. Extract ALL parameters you can find (pH, temperature, turbidity, dissolved oxygen, nitrates, conductivity, phosphorus, and any others visible), compare each against general aquatic-life reference ranges, and flag values that look unusual or possibly mis-recorded. Do not say whether the water is safe to drink or swim in; for that, point to the local public health unit.',
           imageBase64: base64,
           imageMime: file.type,
           history: [],
@@ -328,7 +332,7 @@ function ScannerTab() {
                 </div>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', maxWidth: 360 }}>
-                {['What does pH 6.2 mean for drinking water?', 'Compare turbidity to WHO limits', 'Is this water safe?', 'What causes high nitrates?'].map(q => (
+                {['What does pH 6.2 mean for fish and insects?', 'What turbidity is normal for a creek?', 'What do these readings suggest?', 'What causes high nitrates?'].map(q => (
                   <button key={q} onClick={() => { setInput(q); inputRef.current?.focus() }}
                     style={{ fontSize: 11, background: 'rgba(99,102,241,0.08)', border: '1px solid rgba(99,102,241,0.2)', borderRadius: 20, padding: '5px 12px', color: '#818cf8', cursor: 'pointer' }}>
                     {q}
@@ -401,7 +405,7 @@ function ScannerTab() {
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
-            placeholder={image ? 'Ask about this sample… (e.g. "Is the pH safe for drinking water?")' : 'Ask a water quality question or upload an image…'}
+            placeholder={image ? 'Ask about this sample… (e.g. "What does this pH mean for aquatic life?")' : 'Ask a water quality question or upload an image…'}
             rows={1}
             style={{
               flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
@@ -811,7 +815,7 @@ export default function ResearchHub() {
           <div>
             <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.3px' }}>Water Research Hub</h1>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-              AI field note scanner · ECCC live data · ML predictions · Free datasets
+              AI field note scanner · ECCC live data · Free datasets
             </p>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>

@@ -505,7 +505,7 @@ async def analyze_observations(request: AnalyzeObservationsRequest):
             "ml_models_used": [
                 "IsolationForest (scikit-learn) for anomaly detection",
                 "Linear trend analysis (scipy) for trend detection",
-                "WHO-standard based risk scoring",
+                "Rule-based risk scoring against general reference ranges (not WHO standards)",
                 "Data quality assessment (completeness, validity)"
             ],
             "timestamp": datetime.now().isoformat(),

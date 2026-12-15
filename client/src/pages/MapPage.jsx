@@ -954,7 +954,7 @@ export default function MapPage() {
                 >
                   <option value="">Off (status colours)</option>
                   {PARAM_ORDER.map((k) => (
-                    <option key={k} value={k}>{PARAM_META[k].label} (CCME aquatic-life bands)</option>
+                    <option key={k} value={k}>{PARAM_META[k].label} (aquatic-life reference bands)</option>
                   ))}
                 </select>
                 {filters.heatmapParam && (
@@ -990,7 +990,7 @@ export default function MapPage() {
                   <span className="text-[11px] font-semibold text-slate-700">
                     {PARAM_META[filters.heatmapParam].label} bands
                   </span>
-                  <span className="text-[10px] text-slate-500">CCME aquatic-life</span>
+                  <span className="text-[10px] text-slate-500">aquatic-life reference</span>
                 </div>
                 <div className="flex h-3 w-full overflow-hidden rounded">
                   {PARAM_META[filters.heatmapParam].ranges.map((r, i) => (
@@ -1112,7 +1112,7 @@ export default function MapPage() {
                         onClick={() => setDeepDiveParam(p.key)}
                         className="sw-param-chip mb-1 flex w-full items-center justify-between rounded px-1.5 py-1 text-xs"
                         style={{ background: 'transparent' }}
-                        title={`Open ${p.label} explainer with CCME aquatic-life bands`}
+                        title={`Open ${p.label} explainer with aquatic-life reference bands`}
                       >
                         <span className="flex items-center gap-2 text-slate-700">
                           <span style={{ width: 8, height: 8, borderRadius: '50%', background: cls?.color || '#cbd5e1', display: 'inline-block' }} />

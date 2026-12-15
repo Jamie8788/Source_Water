@@ -12,7 +12,8 @@ from sklearn.cluster import KMeans, DBSCAN
 from scipy import stats
 
 
-# ── WHO Water Quality Thresholds ───────────────────────────────────────────
+# ── General reference ranges (NOT WHO standards; variable name kept for
+# compatibility). Mixed surface-water / aquatic-life reference values. ───────────────────────────────────────────
 WHO_THRESHOLDS = {
     'ph': {'min': 6.5, 'max': 8.5, 'unit': '', 'label': 'pH'},
     'turbidity': {'min': 0, 'max': 5, 'unit': 'NTU', 'label': 'Turbidity'},
@@ -257,7 +258,7 @@ def assess_data_quality(df: pd.DataFrame, col_stats: Dict) -> Dict[str, Any]:
 
 def compute_risk_score(df: pd.DataFrame, col_stats: Dict) -> Dict[str, Any]:
     """
-    Compute overall risk score based on WHO violations, anomalies, trends, and data quality.
+    Compute overall risk score based on reference-range exceedances, anomalies, trends, and data quality.
     Returns score 0-100.
     """
     risk = {
@@ -273,7 +274,7 @@ def compute_risk_score(df: pd.DataFrame, col_stats: Dict) -> Dict[str, Any]:
         'recommendations': [],
     }
     
-    # WHO violations
+    # Reference-range exceedances
     violation_score = 0
     for col, stats_data in col_stats.get('col_stats', {}).items():
         norm_col = normalize_column_name(col)
@@ -297,7 +298,7 @@ def compute_risk_score(df: pd.DataFrame, col_stats: Dict) -> Dict[str, Any]:
             violation_score += pts
             risk['violations'].append({
                 'column': col,
-                'issue': f"Below safe range ({who['min']})",
+                'issue': f"Below reference range ({who['min']})",
                 'value': mean,
                 'severity': severity,
             })
@@ -308,7 +309,7 @@ def compute_risk_score(df: pd.DataFrame, col_stats: Dict) -> Dict[str, Any]:
             violation_score += pts
             risk['violations'].append({
                 'column': col,
-                'issue': f"Exceeds limit ({who['max']})",
+                'issue': f"Above reference range ({who['max']})",
                 'value': mean,
                 'severity': 'critical' if ratio > 2 else 'elevated',
             })

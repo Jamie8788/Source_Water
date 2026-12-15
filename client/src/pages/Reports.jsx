@@ -23,7 +23,7 @@ import { askAI, buildFileContext } from '../utils/openrouter'
 
 const BACKEND = import.meta.env.VITE_ANALYSIS_URL || 'http://localhost:8001'
 
-// ── WHO thresholds ─────────────────────────────────────────────────────────────
+// ── General reference ranges (NOT WHO standards) ─────────────────────────────────────────────────────────────
 const WHO = {
   ph:               { min: 6.5,  max: 8.5,  unit: '',       label: 'pH' },
   turbidity:        { min: 0,    max: 5,    unit: ' NTU',   label: 'Turbidity' },
@@ -38,14 +38,15 @@ const WHO = {
 }
 function whoMatch(col) {
   const key = col.toLowerCase().replace(/\s+/g,'_').replace(/[^a-z_]/g,'')
-  return Object.entries(WHO).find(([k]) => key.includes(k))
+  // "ph" must be a whole word: "phosphorus" columns contain it too.
+  return Object.entries(WHO).find(([k]) => k === 'ph' ? /(^|_)ph(_|$)/.test(key) : key.includes(k))
 }
 function whoStatus(col, mean) {
   const m = whoMatch(col); if (!m) return null
   const [, t] = m
   if (mean < t.min) return { label:'Below', color:'#0ea5e9', bg:'rgba(14,165,233,0.12)' }
-  if (mean > t.max) return { label:'EXCEEDS', color:'#ef4444', bg:'rgba(239,68,68,0.12)' }
-  return { label:'Safe ✓', color:'#10b981', bg:'rgba(16,185,129,0.12)' }
+  if (mean > t.max) return { label:'Above range', color:'#ef4444', bg:'rgba(239,68,68,0.12)' }
+  return { label:'In range ✓', color:'#10b981', bg:'rgba(16,185,129,0.12)' }
 }
 
 // ── File ext → type label ──────────────────────────────────────────────────────
@@ -382,7 +383,7 @@ function dataQuality(tableData) {
 const QUICK_PROMPTS = [
   { icon: '📋', label: 'Full Report',   prompt: 'Generate a detailed structured research report from this data. Include: Executive Summary, Key Findings with specific numbers, Data Quality Assessment, Statistical Highlights, Risk Flags, and Recommended Actions. Be specific and cite actual values from the data.' },
   { icon: '🔍', label: 'Key Findings',  prompt: 'What are the 5 most important findings in this data? Be specific with numbers and reference actual values you see.' },
-  { icon: '⚠️', label: 'Risk Analysis', prompt: 'Identify all risks, violations, and concerns in this data. Compare against WHO/EPA water quality standards where relevant. Rank by severity.' },
+  { icon: '⚠️', label: 'Risk Analysis', prompt: 'Identify all risks, violations, and concerns in this data. Compare against general reference ranges for surface water where relevant; do not claim WHO/EPA compliance or judge drinking-water safety. Rank by severity.' },
   { icon: '📊', label: 'Statistics',    prompt: 'Provide a detailed statistical summary: means, ranges, distributions, outliers, and trends for each numeric column.' },
   { icon: '💡', label: 'Insights',      prompt: 'What patterns, correlations, or unusual observations do you notice? What would you recommend a water quality researcher investigate further?' },
   { icon: '🏷️', label: 'Summarize',    prompt: 'Give me a concise 3-paragraph executive summary of this document. What is it about, what are the key points, and what are the main conclusions?' },
@@ -804,7 +805,7 @@ export default function Reports() {
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             {[
-              { icon: '📊', label: 'Statistical Analysis', desc: 'WHO thresholds, outliers' },
+              { icon: '📊', label: 'Statistical Analysis', desc: 'Reference ranges, outliers' },
               { icon: '🤖', label: 'ML Anomaly Detection', desc: 'IsolationForest' },
               { icon: '💬', label: 'AI Research Chat', desc: 'RAG + ML' },
             ].map(f => (

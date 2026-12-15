@@ -25,7 +25,7 @@ import api from '../utils/api'
 
 const SVC = import.meta.env.VITE_ANALYSIS_URL || 'http://localhost:8001'
 
-// ── WHO water quality thresholds ─────────────────────────────────────────────
+// ── General reference ranges (NOT WHO standards; name kept for compatibility) ─────────────────────────────────────────────
 const WHO = {
   ph:                { min: 6.5,  max: 8.5,   unit: '',       label: 'pH' },
   turbidity:         { min: 0,    max: 5,     unit: ' NTU',   label: 'Turbidity' },
@@ -41,7 +41,8 @@ const WHO = {
 
 function whoMatch(col) {
   const key = col.toLowerCase().replace(/\s+/g,'_').replace(/[^a-z_]/g,'')
-  return Object.entries(WHO).find(([k]) => key.includes(k))
+  // "ph" must be a whole word: "phosphorus" columns contain it too.
+  return Object.entries(WHO).find(([k]) => k === 'ph' ? /(^|_)ph(_|$)/.test(key) : key.includes(k))
 }
 
 function whoStatus(col, mean) {
@@ -49,8 +50,8 @@ function whoStatus(col, mean) {
   if (!match) return null
   const [, t] = match
   if (mean < t.min) return { label:'Below range', color:'#0ea5e9', bg:'rgba(14,165,233,0.1)', border:'rgba(14,165,233,0.2)', level: 1 }
-  if (mean > t.max) return { label:'Exceeds limit', color:'#ef4444', bg:'rgba(239,68,68,0.1)', border:'rgba(239,68,68,0.2)', level: 3 }
-  return { label:'Safe ✓', color:'#10b981', bg:'rgba(16,185,129,0.1)', border:'rgba(16,185,129,0.2)', level: 0 }
+  if (mean > t.max) return { label:'Above range', color:'#ef4444', bg:'rgba(239,68,68,0.1)', border:'rgba(239,68,68,0.2)', level: 3 }
+  return { label:'In range ✓', color:'#10b981', bg:'rgba(16,185,129,0.1)', border:'rgba(16,185,129,0.2)', level: 0 }
 }
 
 // ── Compute risk score 0–100 from stats ──────────────────────────────────────
@@ -90,7 +91,7 @@ function generateInsights(selected) {
     if (who?.level === 3) {
       insights.push({
         type:'risk', icon: AlertTriangle, color:'#ef4444',
-        title: `${col} Exceeds WHO Limit`,
+        title: `${col} above reference range`,
         text: `Mean value of ${cs.mean} exceeds the safety threshold. ${cs.outliers || 0} outlier samples detected. Immediate investigation recommended.`,
         priority: 3,
       })
@@ -244,7 +245,7 @@ function RiskBadge({ score, level }) {
       <div>
         <div style={{ fontSize:10, fontWeight:800, letterSpacing:'0.08em', color:c.color }}>{c.label}</div>
         <div style={{ fontSize:13, fontWeight:700, color:'var(--text)', marginTop:1 }}>Risk Score</div>
-        <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:1 }}>Based on WHO thresholds + ML outliers</div>
+        <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:1 }}>Based on general reference ranges (not WHO standards) + ML outliers</div>
       </div>
     </div>
   )
@@ -345,7 +346,7 @@ function StatsTable({ stats, selectedCol, onSelectCol }) {
         <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12 }}>
           <thead>
             <tr style={{ background:'rgba(0,0,0,0.02)' }}>
-              {['Column','Count','Mean','Median','Std Dev','Min','Max','Outliers','WHO Status'].map(h => (
+              {['Column','Count','Mean','Median','Std Dev','Min','Max','Outliers','Ref. range'].map(h => (
                 <th key={h} style={{ padding:'8px 12px', textAlign:'left', fontWeight:700, fontSize:10, textTransform:'uppercase', letterSpacing:'0.05em', color:'var(--text-muted)', whiteSpace:'nowrap' }}>{h}</th>
               ))}
             </tr>
@@ -550,7 +551,7 @@ function TrendPanel({ selected, selectedCol }) {
         ))}
         {who && (
           <div style={{ padding:'10px 12px', borderRadius:10, background:who.bg, border:`1px solid ${who.border}` }}>
-            <div style={{ fontSize:10, fontWeight:700, textTransform:'uppercase', letterSpacing:'0.06em', color:who.color, marginBottom:4 }}>WHO Status</div>
+            <div style={{ fontSize:10, fontWeight:700, textTransform:'uppercase', letterSpacing:'0.06em', color:who.color, marginBottom:4 }}>Reference range</div>
             <div style={{ fontSize:12, fontWeight:800, color:who.color }}>{who.label}</div>
           </div>
         )}
@@ -600,7 +601,7 @@ function TrendPanel({ selected, selectedCol }) {
               <Tooltip contentStyle={{ background:'var(--card-bg)', border:'1px solid var(--border)', borderRadius:8, fontSize:11 }}/>
               <Area type="monotone" dataKey="v" stroke="#6366f1" strokeWidth={2} fill="url(#trendGrad)" dot={false}/>
               {who?.level === 3 && (
-                <ReferenceLine y={whoMatch(selectedCol)?.[1]?.max} stroke="#ef4444" strokeDasharray="4 4" label={{ value:'WHO Limit', fontSize:9, fill:'#ef4444' }}/>
+                <ReferenceLine y={whoMatch(selectedCol)?.[1]?.max} stroke="#ef4444" strokeDasharray="4 4" label={{ value:'Ref. max', fontSize:9, fill:'#ef4444' }}/>
               )}
             </AreaChart>
           </ResponsiveContainer>
@@ -620,7 +621,7 @@ function DataQualityPanel({ selected }) {
     { label:'Sample Size', ok: (s.row_count||0) >= 30, desc: `${s.row_count||0} rows — ${(s.row_count||0)>=30?'sufficient for analysis':'small sample, interpret with caution'}` },
     { label:'Numeric Coverage', ok: (s.num_cols||[]).length > 0, desc: `${(s.num_cols||[]).length} of ${s.col_count||0} columns are numeric` },
     { label:'High Outlier Columns', ok: Object.values(colStats).every(c=>(c.outliers||0)<=5), desc: (() => { const bad=Object.entries(colStats).filter(([,c])=>(c.outliers||0)>5); return bad.length ? `${bad.map(([c])=>c).join(', ')} have high outlier counts` : 'All columns within expected outlier range' })() },
-    { label:'WHO Coverage', ok: (s.num_cols||[]).some(c=>whoMatch(c)), desc: `${(s.num_cols||[]).filter(c=>whoMatch(c)).length} columns have WHO reference thresholds` },
+    { label:'Reference coverage', ok: (s.num_cols||[]).some(c=>whoMatch(c)), desc: `${(s.num_cols||[]).filter(c=>whoMatch(c)).length} columns have general reference ranges` },
     { label:'Correlation Available', ok: !!s.correlation, desc: s.correlation ? 'Pearson correlation matrix computed' : 'Not enough numeric columns for correlation' },
   ]
 
@@ -660,7 +661,7 @@ function DataQualityPanel({ selected }) {
             const who = whoMatch(c)
             return (
               <span key={c} style={{ padding:'3px 10px', borderRadius:20, fontSize:11, fontWeight:600, background:who?'rgba(99,102,241,0.1)':'rgba(20,184,166,0.08)', color:who?'#818cf8':'#2dd4bf', border:`1px solid ${who?'rgba(99,102,241,0.2)':'rgba(20,184,166,0.15)'}` }}>
-                {c}{who?` (WHO)`:' (numeric)'}
+                {c}{who?` (ref. range)`:' (numeric)'}
               </span>
             )
           })}
@@ -821,7 +822,7 @@ function WaterQualityDashboard({ serviceUp, onRetryService }) {
 
   const generateSummary = async () => {
     setSummaryLoading(true)
-    const summaryCtx = `Water quality monitoring network: ${signals.totalSites} sites, ${signals.totalObs} observations. WHO compliance rate: ${signals.complianceRate ?? 'N/A'}%. Critical sites: ${signals.criticalSites}. Top violations: ${signals.sortedProblems.map(([p,c]) => `${p} (${c})`).join(', ') || 'none'}. Parameter coverage: ${signals.paramCoverage}%.`
+    const summaryCtx = `Water quality monitoring network: ${signals.totalSites} sites, ${signals.totalObs} observations. Share within general reference ranges (not WHO standards): ${signals.complianceRate ?? 'N/A'}%. Critical sites: ${signals.criticalSites}. Top violations: ${signals.sortedProblems.map(([p,c]) => `${p} (${c})`).join(', ') || 'none'}. Parameter coverage: ${signals.paramCoverage}%.`
     try {
       const r = await askAI([
         { role: 'user', content: `You are a water quality expert. Write a concise executive summary (3-4 sentences) of this water quality data for a field report:\n\n${summaryCtx}\n\nInclude risk assessment and key recommendations.` }
@@ -833,7 +834,7 @@ function WaterQualityDashboard({ serviceUp, onRetryService }) {
 
   const signalCards = [
     {
-      label: 'WHO Compliance Rate',
+      label: 'Within reference ranges',
       value: signals.complianceRate !== null ? `${signals.complianceRate}%` : '—',
       sub: signals.complianceRate >= 90 ? 'Excellent' : signals.complianceRate >= 70 ? 'Acceptable' : signals.complianceRate !== null ? 'Needs attention' : 'No data yet',
       color: signals.complianceRate >= 90 ? '#10b981' : signals.complianceRate >= 70 ? '#f59e0b' : signals.complianceRate !== null ? '#ef4444' : '#94a3b8',
@@ -849,14 +850,14 @@ function WaterQualityDashboard({ serviceUp, onRetryService }) {
     {
       label: 'Critical Sites',
       value: signals.criticalSites,
-      sub: signals.criticalSites === 0 ? 'All sites within limits' : 'Exceeding WHO limits',
+      sub: signals.criticalSites === 0 ? 'All sites within limits' : 'Outside reference ranges',
       color: signals.criticalSites === 0 ? '#10b981' : '#ef4444',
       icon: AlertTriangle,
     },
     {
       label: 'Parameter Coverage',
       value: signals.paramCoverage > 0 ? `${signals.paramCoverage}%` : '—',
-      sub: 'WHO parameters measured',
+      sub: 'parameters with reference ranges',
       color: signals.paramCoverage >= 80 ? '#10b981' : signals.paramCoverage >= 50 ? '#f59e0b' : '#94a3b8',
       icon: Target,
     },
@@ -921,7 +922,7 @@ function WaterQualityDashboard({ serviceUp, onRetryService }) {
           {loading ? <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading…</div>
           : signals.sortedProblems.length === 0 ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#10b981', fontSize: 13, fontWeight: 600 }}>
-              <CheckCircle style={{ width: 16, height: 16 }}/> None — all parameters within WHO limits
+              <CheckCircle style={{ width: 16, height: 16 }}/> None — all parameters within reference ranges
             </div>
           ) : signals.sortedProblems.map(([param, count]) => (
             <div key={param} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
@@ -971,7 +972,7 @@ function WaterQualityDashboard({ serviceUp, onRetryService }) {
         }).filter(Boolean)
         return (
           <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 12, padding: 16 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 14 }}>WHO PARAMETER COMPLIANCE — MEAN VALUES</div>
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 14 }}>MEAN VALUES VS GENERAL REFERENCE RANGES</div>
             <ResponsiveContainer width="100%" height={160}>
               <BarChart data={chartData} barSize={28}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false}/>
@@ -1148,7 +1149,7 @@ function FreeAIAnalyzer() {
   const fileExt = file?.name?.split('.').pop()?.toLowerCase()
   const wordCount = fileText ? fileText.split(/\s+/).filter(Boolean).length : 0
   const suggestions = fileData
-    ? ['Summarize this dataset', 'Any WHO violations?', 'Show me the highest values', 'What are the outliers?']
+    ? ['Summarize this dataset', 'Any values outside reference ranges?', 'Show me the highest values', 'What are the outliers?']
     : ['Summarize this document', 'What are the key findings?', 'Any water quality concerns?', 'What actions are recommended?']
 
   return (
@@ -1502,7 +1503,7 @@ export default function Analysis() {
     const paramDetails = Object.entries(colStats).map(([col, cs]) => {
       const who = whoMatch(col)
       const st = who ? whoStatus(col, parseFloat(cs.mean)) : null
-      return `  - ${col}: mean=${cs.mean}, std=${cs.std}, min=${cs.min}, max=${cs.max}, outliers=${cs.outliers||0}${st ? `, WHO status=${st.label}` : ''}`
+      return `  - ${col}: mean=${cs.mean}, std=${cs.std}, min=${cs.min}, max=${cs.max}, outliers=${cs.outliers||0}${st ? `, reference-range status=${st.label}` : ''}`
     }).join('\n')
 
     const violationDetails = risk?.violations?.map(v =>
@@ -1527,7 +1528,7 @@ Quality Score: ~${Math.round((s.row_count > 30 ? 20 : 0) + (Object.values(colSta
 Parameter Statistics:
 ${paramDetails || '  No numeric parameters found'}
 
-WHO Violations:
+Outside general reference ranges (not WHO standards):
 ${violationDetails}
 
 Strong Correlations:
@@ -1571,7 +1572,7 @@ DATA QUALITY ASSESSMENT
 ============================================================
 PARAMETER ANALYSIS
 ============================================================
-[Analyze each measured parameter with WHO standard comparison, 2-3 sentences each for key parameters]
+[Analyze each measured parameter against the general reference ranges given (they are not WHO or drinking-water standards), 2-3 sentences each for key parameters]
 
 ============================================================
 CORRELATIONS & PATTERNS
@@ -1628,12 +1629,12 @@ Generated by SOURCE Water Intelligence Platform
 ============================================================
 EXECUTIVE SUMMARY
 ============================================================
-This water quality dataset (${file.name || file.filename}) contains ${s.row_count || 'N/A'} observations across ${s.num_cols?.length || 0} numeric parameters. ${violations.length > 0 ? `${violations.length} parameter(s) exceed WHO guidelines, indicating elevated risk.` : 'All measured parameters appear within acceptable ranges.'} The dataset has a risk score of ${risk?.score ?? 0}/100 (${risk?.level || 'low'} risk level) and a data quality score of approximately ${s.row_count >= 30 ? '85' : '60'}/100.
+This water quality dataset (${file.name || file.filename}) contains ${s.row_count || 'N/A'} observations across ${s.num_cols?.length || 0} numeric parameters. ${violations.length > 0 ? `${violations.length} parameter(s) fall outside the general reference ranges used here (not WHO standards).` : 'All measured parameters appear within acceptable ranges.'} The dataset has a risk score of ${risk?.score ?? 0}/100 (${risk?.level || 'low'} risk level).
 
 ============================================================
 KEY INSIGHTS
 ============================================================
-${insights.map(i => `• ${i.title}: ${i.text}`).join('\n') || '• No critical issues detected in this dataset.\n• All measured parameters are within WHO recommended limits.\n• Continue routine monitoring as per protocol.'}
+${insights.map(i => `• ${i.title}: ${i.text}`).join('\n') || '• No critical issues detected in this dataset.\n• All measured parameters are within the general reference ranges used here.\n• Continue routine monitoring as per protocol.'}
 
 ============================================================
 RISK ASSESSMENT
@@ -1647,7 +1648,7 @@ ${violations.map(v => `• ${v.col}: ${v.severity} (measured: ${v.mean?.toFixed(
 Recommendations:
 • Continue regular sampling at all monitoring sites
 • Cross-reference findings with upstream and downstream measurements
-${violations.length > 0 ? '• Investigate sources of elevated parameters immediately\n• Notify relevant stakeholders of WHO exceedances' : '• Maintain current monitoring frequency'}
+${violations.length > 0 ? '• Investigate sources of elevated parameters immediately\n• Share the out-of-range values with the monitoring team' : '• Maintain current monitoring frequency'}
 
 ============================================================
 DATA QUALITY ASSESSMENT
@@ -1659,7 +1660,7 @@ PARAMETER ANALYSIS
 ============================================================
 ${params.map(([col, cs]) => {
   const who = whoStatus(col, parseFloat(cs.mean))
-  return `${col.toUpperCase()}: Mean=${cs.mean}, Std=${cs.std}, Range=[${cs.min}–${cs.max}]${who ? `, WHO Status: ${who.label}` : ''}`
+  return `${col.toUpperCase()}: Mean=${cs.mean}, Std=${cs.std}, Range=[${cs.min}–${cs.max}]${who ? `, Reference range: ${who.label}` : ''}`
 }).join('\n') || 'No numeric parameters available.'}
 
 ============================================================
@@ -1866,11 +1867,11 @@ END REPORT
             </div>
             <h2 style={{ fontSize:22, fontWeight:900, color:'var(--text)', margin:'0 0 8px', letterSpacing:'-0.02em' }}>Research Intelligence</h2>
             <p style={{ fontSize:13, color:'var(--text-muted)', marginBottom:32, maxWidth:400, textAlign:'center', lineHeight:1.7 }}>
-              Upload any dataset or document to run automatic ML analysis, WHO threshold checks, anomaly detection, and AI-powered research insights.
+              Upload any dataset or document to run automatic ML analysis, reference-range checks, anomaly detection, and AI-powered research insights.
             </p>
             <div style={{ display:'grid', gridTemplateColumns:'repeat(2,1fr)', gap:12, width:'100%', maxWidth:480, marginBottom:32 }}>
               {[
-                { icon: BarChart2,   color:'#6366f1', label:'Statistical Analysis',   sub:'Mean, std, correlations, WHO thresholds' },
+                { icon: BarChart2,   color:'#6366f1', label:'Statistical Analysis',   sub:'Mean, std, correlations, reference ranges' },
                 { icon: Target,      color:'#f97316', label:'ML Anomaly Detection',    sub:'IsolationForest + 2.5σ outlier analysis' },
                 { icon: Brain,       color:'#14b8a6', label:'AI Research Chat',        sub:'Ask anything about your dataset' },
                 { icon: Shield,      color:'#10b981', label:'Data Quality Score',      sub:'Completeness, coverage, consistency' },
@@ -1939,7 +1940,7 @@ END REPORT
                 {[
                   { label:'TOTAL ROWS',    value: selected.stats?.row_count?.toLocaleString() ?? '—',                      color:'#818cf8', icon: Database   },
                   { label:'COLUMNS',       value: selected.stats?.col_count ?? '—',                                         color:'#2dd4bf', icon: Table      },
-                  { label:'WHO PARAMS',    value: (selected.stats?.num_cols||[]).filter(c=>whoMatch(c)).length || '—',       color:'#0ea5e9', icon: FlaskConical},
+                  { label:'REF. PARAMS',    value: (selected.stats?.num_cols||[]).filter(c=>whoMatch(c)).length || '—',       color:'#0ea5e9', icon: FlaskConical},
                   { label:'DATA QUALITY',  value: qualityScore !== null ? `${qualityScore}% ${qualityGrade}` : '—',         color: qualityColor, icon: Shield   },
                   { label:'RISK LEVEL',    value: risk ? `${risk.score} · ${risk.level.toUpperCase()}` : '—',               color: risk?.level==='critical'?'#ef4444':risk?.level==='elevated'?'#f97316':risk?.level==='moderate'?'#f59e0b':'#10b981', icon: AlertTriangle },
                 ].map((m, i) => (
@@ -2142,7 +2143,7 @@ END REPORT
                   'Summarize key findings',
                   'Are there any concerning levels?',
                   'What anomalies were detected?',
-                  'Compare to WHO standards',
+                  'Compare to reference ranges',
                   'What actions do you recommend?',
                   'Describe the data quality',
                 ].map(q => (

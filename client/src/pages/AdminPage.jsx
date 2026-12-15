@@ -716,7 +716,7 @@ const CMS_SCHEMA = {
     route: '/research',
     fields: [
       { block: 'header', field: 'title',       label: 'Hub title',              type: 'text',  default: 'Water Research Hub' },
-      { block: 'header', field: 'subtitle',    label: 'Hub tagline',            type: 'text',  default: 'AI field note scanner · ECCC live data · ML predictions · Free datasets' },
+      { block: 'header', field: 'subtitle',    label: 'Hub tagline',            type: 'text',  default: 'AI field note scanner · ECCC live data · Free datasets' },
       { block: 'scanner', field: 'upload_label', label: 'Upload label',         type: 'text',  default: 'Upload image' },
       { block: 'scanner', field: 'upload_hint',  label: 'Upload hint',          type: 'text',  default: 'Field notes · lab sheets · test strips · water samples' },
       { block: 'scanner', field: 'placeholder',  label: 'Chat placeholder',     type: 'text',  default: 'Ask a water quality question or upload an image…' },
