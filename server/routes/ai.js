@@ -179,11 +179,12 @@ router.post('/public-chat', guard.publicBurst, async (req, res) => {
 // The server owns the prompt (it used to live in the browser). If the
 // question names a site, an area or follows up on a site, the real Water
 // Rangers readings are fetched and attached as a checked fact sheet.
-const ASK_VERSION = 'ask-v3'
+const ASK_VERSION = 'ask-v4'
 const askCache = guard.makeCache(3000, 6 * 3600 * 1000)
 
 const DATA_RULES = `SITE DATA RULES
 - Every site number, date or count must come from the DATA block. Never invent, estimate or round into new figures.
+- Never add, subtract or average numbers yourself; free text maths goes wrong. For "how many readings/datapoints", quote the READING COUNTS line (its total matches the "Datapoints" figure on the Water Rangers site page) and, if useful, the per-parameter counts from it.
 - Only say "highest", "lowest", "most" or "worst" after checking every site in the DATA; never guess a direction (high/low) the DATA doesn't state.
 - Use the pre-computed results as given (medians, year-by-year values, Mann-Kendall trend test, QA checks). If the DATA says no clear trend or too few dates, say that; don't claim a trend.
 - When a trend comes with a caveat (e.g. "may be a seasonal pattern"), keep the caveat in your answer.

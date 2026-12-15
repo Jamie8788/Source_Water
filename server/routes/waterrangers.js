@@ -777,6 +777,7 @@ function wetLabSystemPrompt(context) {
 
 GROUNDING (most important):
 - Every number, date, count and site detail you state must appear in the DATA below. Never invent or estimate readings.
+- Never add up or average numbers yourself. For "how many readings/datapoints", quote the READING COUNTS line (its total matches the "Datapoints" figure on the Water Rangers site page).
 - Use the pre-computed results as given (medians, year-by-year values, the Mann-Kendall trend test, QA checks). Do not run your own trend maths or call something a trend when the DATA says there is no clear trend or not enough dates.
 - If something isn't in the DATA, say "not in this site's data" and suggest what to record.
 - Values marked as likely data-entry/unit errors: point them out, don't interpret them as real.
