@@ -169,7 +169,7 @@ router.post('/public-chat', guard.publicBurst, async (req, res) => {
     if (!result) {
       await slot.release()
       res.json({ reply: "I'm having a moment — please try again!" })
-      return log({ provider: null, ok: false })
+      return log({ provider: null, ok: false, response: '[no answer: all AI providers failed]' })
     }
     publicCache.set(key, { text: result.text, model: result.model })
     res.json({ reply: result.text, model: result.model })
@@ -288,7 +288,7 @@ router.post('/ask', guard.askBurst, async (req, res) => {
     if (!result) {
       await slot.release()
       res.json({ reply: "I couldn't reach the AI just now. Please try again in a minute.", sources: ctx.sources, chart: ctx.chart || null })
-      return log({ provider: null, ok: false })
+      return log({ provider: null, ok: false, response: '[no answer: all AI providers failed]' })
     }
     askCache.set(key, { text: result.text, model: result.model })
     res.json({ reply: result.text, model: result.model, sources: ctx.sources, chart: ctx.chart || null, quota: slot.quota, ms: Date.now() - started })
