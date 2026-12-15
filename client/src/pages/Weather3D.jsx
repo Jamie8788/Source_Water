@@ -1396,9 +1396,9 @@ function GreatLakesPanel() {
   // surface water / aquatic life only — no drinking-water or treatment claims.
   function mlInsight(l, wtemp, doVal, turbidity, wvht, waterLevel) {
     if (doVal != null && doVal < 5)
-      return `Lake ${l.name} shows critically low dissolved oxygen (${doVal.toFixed(1)} mg/L — below the CCME aquatic-life reference of roughly 5.5–6 mg/L). Hypoxic conditions are likely; fish stress and anaerobic decomposition become probable at this level. Closer monitoring of this gauge is warranted.`
+      return `The USGS river gauge used for Lake ${l.name} (on a tributary, not the open lake) reads low dissolved oxygen (${doVal.toFixed(1)} mg/L — below the CCME aquatic-life minimums of 5.5–6 mg/L for warm water). At that gauge, fish stress is likely at this level. Check the gauge data for sensor issues before drawing conclusions.`
     if (turbidity != null && turbidity > 80)
-      return `High turbidity at the Lake ${l.name} inlet gauge (${turbidity.toFixed(0)} NTU). Levels this high typically follow recent runoff or algal activity. Chlorophyll-a monitoring would help distinguish sediment from bloom.`
+      return `High turbidity at the USGS tributary gauge for Lake ${l.name} (${turbidity.toFixed(0)} NTU). Levels this high typically follow recent runoff or algal activity. Chlorophyll-a monitoring would help distinguish sediment from bloom.`
     if (wtemp != null && wtemp > 24)
       return `Lake ${l.name} surface temperature is elevated (${wtemp.toFixed(1)}°C). Sustained temperatures above 24°C favour cyanobacteria proliferation and reduce oxygen solubility. Chlorophyll-a monitoring advised.`
     if (wtemp != null && wtemp < 2)
@@ -1406,7 +1406,7 @@ function GreatLakesPanel() {
     const doStr = doVal != null ? ` DO at ${doVal.toFixed(1)} mg/L is ${doVal >= 9 ? 'excellent' : doVal >= 7 ? 'good' : 'acceptable'}.` : ''
     const turbStr = turbidity != null ? ` Turbidity ${turbidity.toFixed(0)} NTU — ${turbidity < 5 ? 'excellent clarity' : turbidity < 15 ? 'good clarity' : 'moderate turbidity'}.` : ''
     const wlStr = waterLevel?.level_m != null ? ` Water level ${waterLevel.level_m.toFixed(2)} m IGLD (${waterLevel.trend_m > 0 ? '↑' : waterLevel.trend_m < 0 ? '↓' : '→'} ${Math.abs(waterLevel.trend_m ?? 0).toFixed(2)} m/2d).` : ''
-    return `Lake ${l.name} conditions nominal.${doStr}${turbStr}${wlStr} Routine monitoring sufficient.`
+    return `No unusual values in the latest available data for Lake ${l.name}.${doStr}${turbStr}${wlStr} (Oxygen and turbidity come from a USGS gauge on a tributary river, not the open lake.)`
   }
 
   return (
@@ -1445,7 +1445,7 @@ function GreatLakesPanel() {
         <div style={{ display:'flex', flexDirection:'column', gap:5 }}>
           {lakes.map(l => {
             const d = lakeData[l.id] ?? {}
-            const wtemp = d.marine?.wtemp ?? d.usgs?.water_temp ?? null
+            const wtemp = d.marine?.wtemp ?? null  // open-lake model only; river-gauge temperature is not lake SST
             const doVal = d.usgs?.do_mgl ?? null
             const turbidity = d.usgs?.turbidity ?? null
             const wqi = calcWQI(wtemp, doVal, turbidity)
@@ -1466,7 +1466,7 @@ function GreatLakesPanel() {
                       <div style={{ fontSize:13, fontWeight:700, color:'#38bdf8' }}>{wtemp != null ? `${wtemp.toFixed(1)}°C` : loading ? '…' : '–'}</div>
                     </div>
                     <div style={{ textAlign:'center' }}>
-                      <div style={{ fontSize:8, color:'#475569' }}>DO</div>
+                      <div style={{ fontSize:8, color:'#475569' }} title="Latest reading from a USGS river gauge on a tributary of this lake, not the open lake">DO (river)</div>
                       <div style={{ fontSize:13, fontWeight:700, color: doVal!=null?(doVal>=8?'#10b981':'#f59e0b'):'#334155' }}>{doVal != null ? doVal.toFixed(1) : '–'}</div>
                     </div>
                     <div style={{ textAlign:'center' }}>
@@ -1479,7 +1479,7 @@ function GreatLakesPanel() {
             )
           })}
           <div style={{ padding:'7px 10px', borderRadius:8, background:'rgba(56,189,248,0.05)', border:'1px solid rgba(56,189,248,0.12)', fontSize:9, color:'#475569', lineHeight:1.6 }}>
-            🌊 SST from Open-Meteo Marine API · DO &amp; turbidity from USGS gauges · Water levels from NOAA CO-OPS. All real-time. Click any lake for full analysis.
+            🌊 Surface temperature from the Open-Meteo Marine model · DO &amp; turbidity from one USGS river gauge on a tributary of each lake (not the open lake) · Water levels from NOAA CO-OPS. Latest available values. Click any lake for details.
           </div>
         </div>
       )}
@@ -1488,7 +1488,7 @@ function GreatLakesPanel() {
       {selected && (() => {
         const l = lakes.find(x=>x.id===selected)
         const d = lakeData[l.id] ?? {}
-        const wtemp  = d.marine?.wtemp ?? d.usgs?.water_temp ?? null
+        const wtemp  = d.marine?.wtemp ?? null  // open-lake model only; river-gauge temperature is not lake SST
         const wvht   = d.marine?.wvht ?? null
         const doVal  = d.usgs?.do_mgl ?? null
         const turbidity = d.usgs?.turbidity ?? null
@@ -1513,7 +1513,7 @@ function GreatLakesPanel() {
             {/* Open-Meteo Marine live card */}
             {d.marine && (
               <div style={{ padding:'8px 12px', borderRadius:9, background:'rgba(56,189,248,0.08)', border:'1px solid rgba(56,189,248,0.2)', display:'flex', flexWrap:'wrap', gap:10 }}>
-                <div style={{ fontSize:9, color:'#38bdf8', fontWeight:700, width:'100%' }}>🌊 Open-Meteo Marine — Real-Time SST</div>
+                <div style={{ fontSize:9, color:'#38bdf8', fontWeight:700, width:'100%' }}>🌊 Open-Meteo Marine model — surface temperature</div>
                 {wtemp!=null && <div style={{textAlign:'center'}}><div style={{fontSize:8,color:'#475569'}}>Sea Surface Temp</div><div style={{fontSize:13,fontWeight:700,color:'#38bdf8'}}>{wtemp.toFixed(1)}°C</div></div>}
                 {wvht!=null  && <div style={{textAlign:'center'}}><div style={{fontSize:8,color:'#475569'}}>Wave Height</div><div style={{fontSize:13,fontWeight:700,color:'#94a3b8'}}>{wvht.toFixed(2)} m</div></div>}
                 {waterLevel?.level_m!=null && <div style={{textAlign:'center'}}><div style={{fontSize:8,color:'#475569'}}>Water Level</div><div style={{fontSize:13,fontWeight:700,color:'#a5b4fc'}}>{waterLevel.level_m.toFixed(2)} m</div></div>}
@@ -1525,8 +1525,8 @@ function GreatLakesPanel() {
             {d.usgs && (doVal!=null || turbidity!=null) && (
               <div style={{ padding:'8px 12px', borderRadius:9, background:'rgba(16,185,129,0.07)', border:'1px solid rgba(16,185,129,0.2)', display:'flex', flexWrap:'wrap', gap:10 }}>
                 <div style={{ fontSize:9, color:'#10b981', fontWeight:700, width:'100%' }}>🧪 USGS Water Quality — Tributary Gauge (site {USGS_SITES[l.id]})</div>
-                {doVal!=null    && <div style={{textAlign:'center'}}><div style={{fontSize:8,color:'#475569'}}>Dissolved O₂</div><div style={{fontSize:13,fontWeight:700,color:doColor}}>{doVal.toFixed(1)} mg/L</div></div>}
-                {turbidity!=null && <div style={{textAlign:'center'}}><div style={{fontSize:8,color:'#475569'}}>Turbidity</div><div style={{fontSize:13,fontWeight:700,color:turbColor}}>{turbidity.toFixed(0)} NTU</div></div>}
+                {doVal!=null    && <div style={{textAlign:'center'}}><div style={{fontSize:8,color:'#475569'}} title="USGS river gauge on a tributary, not the open lake">Dissolved O₂ (river gauge)</div><div style={{fontSize:13,fontWeight:700,color:doColor}}>{doVal.toFixed(1)} mg/L</div></div>}
+                {turbidity!=null && <div style={{textAlign:'center'}}><div style={{fontSize:8,color:'#475569'}} title="USGS river gauge on a tributary, not the open lake">Turbidity (river gauge)</div><div style={{fontSize:13,fontWeight:700,color:turbColor}}>{turbidity.toFixed(0)} NTU</div></div>}
                 {d.usgs.water_temp!=null && <div style={{textAlign:'center'}}><div style={{fontSize:8,color:'#475569'}}>Water Temp</div><div style={{fontSize:13,fontWeight:700,color:'#38bdf8'}}>{d.usgs.water_temp.toFixed(1)}°C</div></div>}
               </div>
             )}
@@ -1788,7 +1788,7 @@ function DOSaturationPanel({ temp }) {
           <Area type="monotone" dataKey="do" stroke="#06b6d4" fill="url(#doGrad)" strokeWidth={1.5} dot={false}/>
         </AreaChart>
       </ResponsiveContainer>
-      <div style={{ fontSize: 10, color: '#334155', marginTop: 4 }}>Fish require &gt;5 mg/L · Salmonids need &gt;8 mg/L · WHO drinking: &gt;6 mg/L</div>
+      <div style={{ fontSize: 10, color: '#334155', marginTop: 4 }}>Most fish need &gt;5 mg/L · trout and salmon need more (CCME cold-water early life stages: 9.5 mg/L)</div>
     </div>
   )
 }
@@ -1836,8 +1836,8 @@ function AIInsightButton({ weatherData, algae, runoff, wqiForecast, siteWQIs }) 
     const summary = `Location: ${weatherData.location}. Temp: ${weatherData.current?.temperature_2m}°C, Humidity: ${weatherData.current?.relative_humidity_2m}%, Precipitation: ${weatherData.current?.precipitation}mm. Algae risk: ${algae.level} (score ${algae.score.toFixed(0)}). Runoff risk: ${runoff.level}. WQI forecast: ${wqiForecast.map(d => `${d.day}:${d.wqi}`).join(', ')}. Regional WQIs: ${siteWQIs.map(s => `${s.name}:${s.wqi?.toFixed(0)}`).join(', ')}.`
     const { askAI: ai } = await import('../utils/openrouter')
     const resp = await ai(
-      [{ role: 'user', content: `As a water quality ML researcher, analyze this data and give 3 concise research insights with recommended actions:\n${summary}` }],
-      'You are a water quality ML researcher for Northern Ontario. Be concise, scientific, and actionable. Use bullet points. Max 150 words.',
+      [{ role: 'user', content: `Analyze this data and give 3 concise research insights with recommended actions. The risk numbers are weather-derived indicators, not measurements; say so if you use them:\n${summary}` }],
+      'You are a water-quality researcher for Northern Ontario. Be concise, scientific, and actionable. Use bullet points. Max 150 words. Do not judge whether water is safe to drink or swim in.',
       400,
     )
     setInsight(resp)

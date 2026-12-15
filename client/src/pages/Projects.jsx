@@ -30,7 +30,7 @@ const statusBg   = s => ({ active:'rgba(34,197,94,0.12)', paused:'rgba(245,158,1
 
 const TOOLS = [
   { icon: Microscope,    color:'#6366f1', label:'AI Analysis',      sub:'Chat with your datasets using RAG + ML' },
-  { icon: BarChart2,     color:'#0ea5e9', label:'Stats Dashboard',  sub:'Auto-generated charts & WHO compliance' },
+  { icon: BarChart2,     color:'#0ea5e9', label:'Stats Dashboard',  sub:'Auto-generated charts & reference ranges' },
   { icon: Globe,         color:'#22c55e', label:'Site Linking',     sub:'Connect monitoring sites & observations' },
   { icon: CheckSquare,   color:'#f59e0b', label:'Milestones',       sub:'Track goals, deadlines, deliverables' },
   { icon: Users,         color:'#ec4899', label:'Team Collaboration',sub:'Member roles, assignments, activity' },
@@ -510,7 +510,7 @@ Write in a professional scientific tone suitable for academic or government audi
                   )}
                   {observations.length > 0 && (
                     <div style={{ background:'var(--card-bg)', border:'1px solid var(--border)', borderRadius:12, padding:16 }}>
-                      <div style={{ fontSize:11, fontWeight:700, color:'var(--text-muted)', marginBottom:12, letterSpacing:'0.08em' }}>AVG WATER QUALITY PARAMETERS (WHO COMPARISON)</div>
+                      <div style={{ fontSize:11, fontWeight:700, color:'var(--text-muted)', marginBottom:12, letterSpacing:'0.08em' }}>AVG WATER QUALITY PARAMETERS (VS GENERAL REFERENCE RANGES)</div>
                       {Object.entries(avgParams).map(([k,v]) => WHO_THRESHOLDS[k] && (
                         <ParamBar key={k} label={PARAM_LABELS[k]||k} value={v} range={WHO_THRESHOLDS[k]}/>
                       ))}

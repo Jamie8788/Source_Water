@@ -1210,7 +1210,7 @@ export default function WRMonitoringMap() {
                   {!siteObsLoading && siteObs.length > 0 && <span style={{ fontSize: 9, fontWeight: 500, color: '#10b981' }}>{siteObs.length} readings loaded</span>}
                 </h4>
                 <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Sparkles size={10} color="#a78bfa" /> Click any parameter for full chart, CCME bands, anomalies, and AI analysis of this site
+                  <Sparkles size={10} color="#a78bfa" /> Click any parameter for full chart, reference bands, anomalies, and AI analysis of this site
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 6 }}>
                   {(() => {
@@ -1237,7 +1237,7 @@ export default function WRMonitoringMap() {
                           key={key + '-' + i}
                           onClick={() => setDeepDiveParam(key)}
                           disabled={siteObsLoading}
-                          title={mapped ? 'Open full CCME deep-dive' : 'Open AI-powered analysis (no CCME band defined yet)'}
+                          title={mapped ? 'Open full deep-dive with reference bands' : 'Open AI-powered analysis (no reference band for this parameter)'}
                           style={{
                             display: 'flex', alignItems: 'center', gap: 11, width: '100%', textAlign: 'left',
                             padding: '9px 11px', borderRadius: 11, border: '1px solid var(--border)',
@@ -1264,7 +1264,7 @@ export default function WRMonitoringMap() {
                 </div>
                 {siteObsError && (
                   <div style={{ marginTop: 6, fontSize: 10, color: '#fca5a5' }}>
-                    Could not load readings: {siteObsError}. Deep-dive will still show CCME bands and AI context.
+                    Could not load readings: {siteObsError}. Deep-dive will still show reference bands and AI context.
                   </div>
                 )}
               </div>

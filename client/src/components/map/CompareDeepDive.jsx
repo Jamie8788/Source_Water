@@ -13,7 +13,7 @@
  */
 import { useEffect, useMemo } from 'react'
 import { X, Sparkles, ChevronUp, ChevronDown, Minus, ExternalLink, MapPin, Droplets, Calendar } from 'lucide-react'
-import { PARAM_META, classifyValue, latestValueFor, matchParam, TONE_COLOR } from '../../utils/waterParams'
+import { PARAM_META, classifyValue, latestValueFor, matchParam, TONE_COLOR, bandSourceOf } from '../../utils/waterParams'
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -327,13 +327,13 @@ function SideStatsCard({ accent, name, stats, unit, paramKey, latestClassificati
             sub={stats.latest.at ? new Date(stats.latest.at).toLocaleDateString() : `${stats.n} samples`}
           />
           <StatBox
-            label="Safe Range"
-            value={safeRangeText || 'no standard'}
-            sub={paramKey ? 'CCME band' : '—'}
+            label="Healthy range"
+            value={safeRangeText || 'no band'}
+            sub={paramKey ? bandSourceOf(paramKey).short : '—'}
             color={safeRangeText ? '#a7f3d0' : '#94a3b8'}
           />
           <StatBox
-            label="% Time Safe"
+            label="% Time healthy"
             value={stats.pctSafe != null ? `${stats.pctSafe}%` : '—'}
             sub={`${stats.n} reading${stats.n !== 1 ? 's' : ''}`}
             color={stats.pctSafe == null ? '#94a3b8' : stats.pctSafe >= 90 ? '#34d399' : stats.pctSafe >= 60 ? '#fbbf24' : '#f87171'}
@@ -370,9 +370,9 @@ function compareVerdict({ paramKey, statsA, statsB, classifyA, classifyB, siteA,
     if (ta === tb) {
       parts.push(`Both sites' latest readings sit in the "${classifyA.label}" band.`)
     } else if (ta > tb) {
-      parts.push(`${siteA.name}'s latest reading is in the safer band (${classifyA.label}); ${siteB.name} is in ${classifyB.label}.`)
+      parts.push(`${siteA.name}'s latest reading is in the healthier band (${classifyA.label}); ${siteB.name} is in ${classifyB.label}.`)
     } else {
-      parts.push(`${siteB.name}'s latest reading is in the safer band (${classifyB.label}); ${siteA.name} is in ${classifyA.label}.`)
+      parts.push(`${siteB.name}'s latest reading is in the healthier band (${classifyB.label}); ${siteA.name} is in ${classifyA.label}.`)
     }
   }
 
@@ -404,9 +404,9 @@ function compareVerdict({ paramKey, statsA, statsB, classifyA, classifyB, siteA,
     if (Math.abs(statsA.pctSafe - statsB.pctSafe) >= 5) {
       const lead = statsA.pctSafe > statsB.pctSafe ? siteA.name : siteB.name
       const leadPct = Math.max(statsA.pctSafe, statsB.pctSafe)
-      parts.push(`${lead} has been in the safe band ${leadPct}% of the time.`)
+      parts.push(`${lead} has been in the healthy (green) band ${leadPct}% of the time.`)
     } else if (statsA.pctSafe >= 95 && statsB.pctSafe >= 95) {
-      parts.push(`Both sites have stayed in the safe band ≥95% of the time.`)
+      parts.push(`Both sites have stayed in the healthy (green) band ≥95% of the time.`)
     }
   }
 
@@ -449,12 +449,12 @@ function ParamCard({ param, obsA, obsB, siteA, siteB }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4, flexWrap: 'wrap' }}>
         <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#fff' }}>{sectionTitle}</h3>
         {meta ? (
-          <span title="CCME = Canadian Council of Ministers of the Environment. The shaded zones are their national guidelines for water that's healthy for fish and aquatic life."
+          <span title={bandSourceOf(paramKey).long}
             style={{ fontSize: 10, padding: '2px 8px', borderRadius: 999, background: 'rgba(99,102,241,0.18)', color: '#a78bfa', fontWeight: 800, letterSpacing: '0.04em', cursor: 'help' }}>
-            CCME safe zones ⓘ
+            {paramKey === 'ph' ? 'CCME guideline zones' : 'reference zones'} ⓘ
           </span>
         ) : (
-          <span title="Water Rangers reports this parameter, but there is no published CCME aquatic-life guideline band for it — so we show the raw readings without safe/unsafe shading."
+          <span title="Water Rangers reports this parameter, but we have no reference band for it — so we show the raw readings without healthy/harmful shading."
             style={{ fontSize: 10, padding: '2px 8px', borderRadius: 999, background: 'rgba(148,163,184,0.15)', color: '#94a3b8', fontWeight: 800, letterSpacing: '0.04em', cursor: 'help' }}>
             raw value · no guideline band ⓘ
           </span>
@@ -482,7 +482,7 @@ function ParamCard({ param, obsA, obsB, siteA, siteB }) {
           </span>
           {meta && (
             <span style={{ marginLeft: 'auto', fontSize: 10, color: '#94a3b8', fontStyle: 'italic' }}>
-              Shaded bands = CCME aquatic-life safe zones
+              Shaded bands = aquatic-life reference zones
             </span>
           )}
         </div>
@@ -575,9 +575,9 @@ function HowToReadPanel({ siteA, siteB }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
         <Item swatch={dot('#60a5fa')} title="Blue line =">{`${siteA?.name || 'Site A'}. Each dot is one real reading, oldest on the left, newest on the right.`}</Item>
         <Item swatch={dot('#34d399')} title="Green line =">{`${siteB?.name || 'Site B'}, drawn on the same chart so you can see which site runs higher or lower.`}</Item>
-        <Item swatch={sq('#22c55e')} title="Coloured background zones =">the health guidelines. <strong style={{ color: '#86efac' }}>Green</strong> is healthy for aquatic life, <strong style={{ color: '#fcd34d' }}>amber</strong> is caution, <strong style={{ color: '#fca5a5' }}>red</strong> is harmful. A line sitting in the green band = good water.</Item>
-        <Item swatch={<span style={{ fontSize: 13 }}>🇨🇦</span>} title="What is CCME?">It stands for the <em>Canadian Council of Ministers of the Environment</em> — the national body that sets the official guidelines for what counts as healthy river and lake water. Those guidelines are where the coloured zones come from (not our own opinion).</Item>
-        <Item swatch={<span style={{ fontSize: 13 }}>📊</span>} title="The four stat boxes:"><strong>Latest</strong> = most recent reading. <strong>Safe Range</strong> = the healthy window. <strong>% Time Safe</strong> = how often this site stayed healthy. <strong>Trend/wk</strong> = whether it's rising or falling over time.</Item>
+        <Item swatch={sq('#22c55e')} title="Coloured background zones =">reference zones for aquatic life. <strong style={{ color: '#86efac' }}>Green</strong> is generally healthy for aquatic life, <strong style={{ color: '#fcd34d' }}>amber</strong> is caution, <strong style={{ color: '#fca5a5' }}>red</strong> is likely harmful. They are about fish and insects, not whether people can drink or swim.</Item>
+        <Item swatch={<span style={{ fontSize: 13 }}>🇨🇦</span>} title="Where the zones come from:">Only the pH zone (6.5–9.0) is an official guideline, from the <em>Canadian Council of Ministers of the Environment</em> (CCME). Oxygen zones are informed by CCME minimums. Turbidity, temperature and conductivity zones are general ecological reference ranges, not official guidelines.</Item>
+        <Item swatch={<span style={{ fontSize: 13 }}>📊</span>} title="The four stat boxes:"><strong>Latest</strong> = most recent reading. <strong>Healthy range</strong> = the green zone. <strong>% Time healthy</strong> = how often this site's readings were in the green zone. <strong>Trend/wk</strong> = whether it's rising or falling over time.</Item>
         <Item swatch={<span style={{ fontSize: 13 }}>✦</span>} title="Bottom purple box">gives you the plain-English verdict for that parameter — which site is doing better and why.</Item>
       </div>
     </div>
@@ -676,7 +676,7 @@ export default function CompareDeepDive({ open, siteA, siteB, obsA, obsB, onClos
 
           <div style={{ marginTop: 20, padding: 12, borderRadius: 10, background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', fontSize: 11, color: '#94a3b8', lineHeight: 1.55 }}>
             All readings pulled live from the public Water Rangers API · charts overlay both sites' time series ·
-            stats are computed from the loaded observations · "% Time Safe" only computes for parameters with a published CCME aquatic-life guideline band.
+            stats are computed from the loaded observations · "% Time healthy" only computes for parameters with reference bands · only the pH band (6.5–9.0) is an official CCME guideline; the others are general ecological reference ranges.
           </div>
         </div>
       </div>

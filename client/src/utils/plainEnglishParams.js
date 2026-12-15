@@ -151,6 +151,8 @@ export function getPlainEnglish(rawName) {
   if (PLAIN[key]) return PLAIN[key]
   // loose contains match on the key words
   for (const k of Object.keys(PLAIN)) {
+    // "ph" must be a whole word: "phosphate"/"phosphorus" contain it too.
+    if (k === 'ph') { if (/(^|[^a-z])ph([^a-z]|$)/.test(s.replace(/_/g, ' '))) return PLAIN[k]; continue }
     if (s.includes(k.replace(/_/g, ' ')) || s.includes(k)) return PLAIN[k]
   }
   // common aliases

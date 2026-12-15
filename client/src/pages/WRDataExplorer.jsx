@@ -39,9 +39,11 @@ import MarkdownLite from '../components/MarkdownLite'
 // opening question of a thread so multi-turn context is never served stale.
 const dsAiCache = new Map()
 
-// Plain English + safety for readings
+// Plain English + general reference ranges for readings. These are NOT
+// drinking-water standards or Water Rangers' own bands; pH uses the CCME
+// aquatic-life guideline (6.5–9.0), the rest are general reference values.
 const PARAM_INFO = {
-  ph: { emoji: '🧪', safe: '6.5–8.5', explain: 'How acidic or basic. Outside 6.5–8.5 harms aquatic life.' },
+  ph: { emoji: '🧪', safe: '6.5–9.0', explain: 'How acidic or basic. Outside 6.5–9.0 (CCME aquatic-life guideline) stresses aquatic life.' },
   oxygen: { emoji: '💨', safe: '>6 mg/L', explain: 'Fish need at least 6 mg/L to survive.' },
   dissolved_oxygen: { emoji: '💨', safe: '>6 mg/L', explain: 'Oxygen for aquatic life. Below 6 is dangerous.' },
   conductivity: { emoji: '⚡', safe: '<1500 µS/cm', explain: 'Mineral/salt content. High = possible pollution.' },
@@ -53,7 +55,7 @@ const PARAM_INFO = {
   alkalinity: { emoji: '🛡️', safe: '20–200 ppm', explain: 'Buffering capacity. Low = vulnerable to acid rain.' },
   phosphates: { emoji: '🌿', safe: '<0.1 mg/L', explain: 'Too much causes algae blooms that kill fish.' },
   phosphorus: { emoji: '🌿', safe: '<0.03 mg/L', explain: 'Even small amounts trigger algae blooms.' },
-  nitrate: { emoji: '🌱', safe: '<10 mg/L', explain: 'From fertilizers/sewage. High = unsafe drinking.' },
+  nitrate: { emoji: '🌱', safe: '<10 mg/L', explain: 'From fertilizers/sewage. High levels feed algae and stress aquatic life.' },
   secchi_depth: { emoji: '📏', safe: 'deeper=clearer', explain: 'How far you can see down.' },
   chlorophyll_a: { emoji: '🟢', safe: '<10 µg/L', explain: 'Algae levels. High = potential bloom.' },
 }
@@ -67,7 +69,8 @@ function getSafetyColor(param, value) {
   const val = parseFloat(value)
   if (isNaN(val)) return '#94a3b8'
   const key = (param || '').toLowerCase()
-  if (key.includes('ph')) return (val >= 6.5 && val <= 8.5) ? '#10b981' : '#ef4444'
+  // Whole-word pH only: "phosphate"/"phosphorus" also contain "ph".
+  if (/(^|[^a-z])ph([^a-z]|$)/.test(key.replace(/_/g, ' '))) return (val >= 6.5 && val <= 9.0) ? '#10b981' : '#ef4444'
   if (key.includes('oxygen')) return val >= 6 ? '#10b981' : val >= 4 ? '#f59e0b' : '#ef4444'
   if (key.includes('conductivity')) return val <= 1500 ? '#10b981' : '#f59e0b'
   if (key.includes('phosphat') || key.includes('phosphorus')) return val <= 0.1 ? '#10b981' : '#ef4444'
@@ -176,10 +179,10 @@ function describeVisit(quantR) {
   const total = quantR.length
   if (!total) return null
   if (!flagged.length)
-    return `All ${total} measurement${total > 1 ? 's' : ''} on this visit fell within Water Rangers' normal safety bands.`
+    return `All ${total} measurement${total > 1 ? 's' : ''} on this visit fell within the general reference ranges used on this page.`
   const parts = flagged.map(f => `${f.label} ${f.value}${f.unit ? ' ' + f.unit : ''} (${f.level})`)
   const lead = flagged.some(f => f.level === 'concern') ? 'Worth a closer look' : 'Keep an eye on'
-  return `${lead}: ${parts.join(', ')}. The other readings sat within normal bands.`
+  return `${lead}: ${parts.join(', ')}. The other readings sat within the reference ranges.`
 }
 
 // The parameters a dataset measures — WR ships them on the dataset's `form`
@@ -797,6 +800,7 @@ Rules:
 - If the Observation log shows "showing N most-recent of M" and the user asks about a date/observation not in those rows, say it falls outside the loaded log rather than guessing.
 - If "Data completeness: partial", qualify totals with "from the X observations loaded".
 - Cite real values from the context; never round wildly or invent.
+- "safe_range" values in the context are general reference ranges for aquatic life, not drinking-water standards and not Water Rangers' own bands. Call them "reference ranges". Never say the water is safe or unsafe to drink or swim in; for that, point to the local public health unit.
 - Keep answers tight (max ~5 short paragraphs or bullets).
 - FORMATTING: your reply is rendered as Markdown, so use it well. Lead with a one-line **bold takeaway**. Use a compact Markdown table when comparing several parameters or sites (keep it to 3-4 columns so it fits), short bullet lists otherwise, and **bold** for key numbers. No headings larger than "###". Do not wrap the whole answer in a code block.
 
@@ -830,11 +834,11 @@ ${context}` },
   // CSV export
   const exportCSV = () => {
     if (tab === 'observations' && selectedLoc && locObs.length) {
-      const h = ['Date', 'Location', 'QA', 'Parameter', 'Value', 'Unit', 'Equipment', 'Safety']
+      const h = ['Date', 'Location', 'QA', 'Parameter', 'Value', 'Unit', 'Equipment', 'Reference check']
       const rows = []
       locObs.forEach(o => (o.readings || []).forEach(r => {
         const safe = getSafetyColor(r.parameter, r.value)
-        rows.push([o.observed_at, selectedLoc.name, o.checked, r.parameter, r.value, r.unit || '', r.equipment || '', safe === '#10b981' ? 'SAFE' : safe === '#f59e0b' ? 'WATCH' : safe === '#ef4444' ? 'CONCERN' : ''])
+        rows.push([o.observed_at, selectedLoc.name, o.checked, r.parameter, r.value, r.unit || '', r.equipment || '', safe === '#10b981' ? 'IN RANGE' : safe === '#f59e0b' ? 'WATCH' : safe === '#ef4444' ? 'OUTSIDE RANGE' : ''])
       }))
       const csv = [h, ...rows].map(r => r.map(c => `"${(c||'').toString().replace(/"/g,'""')}"`).join(',')).join('\n')
       const blob = new Blob([csv], { type: 'text/csv' })
@@ -960,7 +964,7 @@ ${context}` },
                   <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>{locObs.length} observations at this site</div>
                   {/* Safety legend */}
                   <div style={{ display: 'flex', gap: 8, marginBottom: 8, fontSize: 10, color: 'var(--text-muted)' }}>
-                    <span><span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#10b981', marginRight: 3 }}/>Safe</span>
+                    <span><span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#10b981', marginRight: 3 }}/>In range</span>
                     <span><span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#f59e0b', marginRight: 3 }}/>Watch</span>
                     <span><span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#ef4444', marginRight: 3 }}/>Concern</span>
                   </div>
@@ -1021,7 +1025,7 @@ ${context}` },
                                     <span style={{ width: 6, height: 6, borderRadius: '50%', background: getSafetyColor(r.parameter, r.value) }}/>
                                     <strong>{info.emoji} {(r.parameter||'').replace(/_/g,' ')}</strong>
                                     <span style={{ color: getSafetyColor(r.parameter, r.value), fontWeight: 800 }}>{r.value} {(r.unit||'').replace(/_/g,'/')}</span>
-                                    {info.safe !== '—' && <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>(safe: {info.safe})</span>}
+                                    {info.safe !== '—' && <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>(reference: {info.safe})</span>}
                                   </div>
                                   {info.explain && <div style={{ color: 'var(--text-muted)', fontSize: 10, marginLeft: 14 }}>{info.explain}</div>}
                                   {r.equipment && <div style={{ color: 'var(--text-muted)', fontSize: 9, marginLeft: 14 }}>🔬 {equipmentName(r.equipment)}</div>}
@@ -1253,8 +1257,8 @@ ${context}` },
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 10 }}>
                 {[
                   'Summarise the key findings.',
-                  'Any health or safety concerns in this data?',
-                  'Which parameters are outside safe ranges?',
+                  'Any unusual or out-of-range values in this data?',
+                  'Which parameters are outside the reference ranges?',
                   'What trends or patterns stand out?',
                   'How does the data quality look (QA status)?',
                 ].map(q => (
@@ -1440,8 +1444,8 @@ ${context}` },
                         <th style={{ textAlign: 'right', padding: '8px 10px', color: 'var(--text-muted)', fontSize: 9, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Max</th>
                         <th style={{ textAlign: 'left',  padding: '8px 10px', color: 'var(--text-muted)', fontSize: 9, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Trend</th>
                         <th style={{ textAlign: 'left',  padding: '8px 10px', color: 'var(--text-muted)', fontSize: 9, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>History</th>
-                        <th style={{ textAlign: 'left',  padding: '8px 10px', color: 'var(--text-muted)', fontSize: 9, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Safe range</th>
-                        <th style={{ textAlign: 'left',  padding: '8px 10px', color: 'var(--text-muted)', fontSize: 9, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Safety</th>
+                        <th style={{ textAlign: 'left',  padding: '8px 10px', color: 'var(--text-muted)', fontSize: 9, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Reference range</th>
+                        <th style={{ textAlign: 'left',  padding: '8px 10px', color: 'var(--text-muted)', fontSize: 9, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Reference check</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1473,7 +1477,7 @@ ${context}` },
                             <td style={{ padding: '8px 10px', verticalAlign: 'top' }}>
                               {total > 0 ? (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                  <div style={{ display: 'flex', height: 10, width: 84, borderRadius: 5, overflow: 'hidden', border: '1px solid var(--border)', flexShrink: 0 }} title={`Safe ${r.safeCnt} · Watch ${r.watchCnt} · Concern ${r.concernCnt}`}>
+                                  <div style={{ display: 'flex', height: 10, width: 84, borderRadius: 5, overflow: 'hidden', border: '1px solid var(--border)', flexShrink: 0 }} title={`In range ${r.safeCnt} · Watch ${r.watchCnt} · Outside ${r.concernCnt}`}>
                                     <div style={{ width: `${(r.safeCnt/total)*100}%`,    background: '#10b981' }}/>
                                     <div style={{ width: `${(r.watchCnt/total)*100}%`,   background: '#f59e0b' }}/>
                                     <div style={{ width: `${(r.concernCnt/total)*100}%`, background: '#ef4444' }}/>
@@ -1600,7 +1604,7 @@ ${context}` },
                                     </div>
                                     {health.total > 0 && (
                                       <div style={{ fontSize: 9, color: '#94a3b8', marginBottom: 4 }}>
-                                        {health.safe} safe · {health.watch} watch · {health.concern} concern readings
+                                        {health.safe} in range · {health.watch} watch · {health.concern} outside range
                                       </div>
                                     )}
                                     {obs > 0 && (
@@ -1737,7 +1741,7 @@ ${context}` },
                       { k: 'Sampling visits', v: baseObs.length.toLocaleString(), c: '#6366f1' },
                       { k: 'Readings', v: sReadings.toLocaleString(), c: '#a78bfa' },
                       { k: 'Sites', v: siteSet.size.toLocaleString(), c: '#14b8a6' },
-                      { k: 'Safe readings', v: sReadings ? `${Math.round((sSafe / sReadings) * 100)}%` : '—', c: '#10b981' },
+                      { k: 'Readings in range', v: sReadings ? `${Math.round((sSafe / sReadings) * 100)}%` : '—', c: '#10b981' },
                       { k: 'Concern readings', v: sConcern.toLocaleString(), c: sConcern ? '#ef4444' : '#94a3b8' },
                     ].map(s => (
                       <div key={s.k} style={{ padding: '8px 10px', borderRadius: 9, background: 'var(--card-bg)', border: '1px solid var(--border)', borderLeft: `3px solid ${s.c}` }}>
@@ -1754,7 +1758,7 @@ ${context}` },
                   {/* Legend + concern filter toggle. */}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 8, padding: '7px 10px', borderRadius: 8, background: 'rgba(99,102,241,.05)', border: '1px solid rgba(99,102,241,.14)' }}>
                     <span>Each card is one sampling visit. Every reading is colour-coded and shows the instrument used:</span>
-                    <span><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 8, background: '#10b981', verticalAlign: 0, marginRight: 4 }}/>safe</span>
+                    <span><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 8, background: '#10b981', verticalAlign: 0, marginRight: 4 }}/>in range</span>
                     <span><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 8, background: '#f59e0b', verticalAlign: 0, marginRight: 4 }}/>watch</span>
                     <span><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 8, background: '#ef4444', verticalAlign: 0, marginRight: 4 }}/>concern</span>
                     <button onClick={() => setObsConcernOnly(v => !v)}
@@ -1790,7 +1794,7 @@ ${context}` },
                             <span style={{ color: 'var(--text)', fontSize: 12.5, fontWeight: 800 }}>{o.observed_at ? new Date(o.observed_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '?'}</span>
                             <span style={{ padding: '1px 6px', borderRadius: 5, fontSize: 9, fontWeight: 700, background: `${qa.color}15`, color: qa.color }}>{qa.label}</span>
                             <span style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
-                              {safeN > 0 && <span style={{ color: '#10b981', fontWeight: 700 }}>{safeN} safe</span>}
+                              {safeN > 0 && <span style={{ color: '#10b981', fontWeight: 700 }}>{safeN} in range</span>}
                               {watchN > 0 && <span style={{ color: '#f59e0b', fontWeight: 700 }}> · {watchN} watch</span>}
                               {concernN > 0 && <span style={{ color: '#ef4444', fontWeight: 700 }}> · {concernN} concern</span>}
                             </span>

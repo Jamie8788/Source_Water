@@ -1,7 +1,7 @@
 /**
  * WRMethods — Methods & Data Quality Reference
  * Scientific trust layer for Water Rangers data
- * - Parameter definitions + WHO thresholds
+ * - Parameter definitions + reference values (sources named in each description)
  * - QA workflow explanation
  * - Equipment reference
  * - Data provenance + licensing
@@ -15,18 +15,18 @@ import { getDatasets, QA_STATUS } from '../api/waterRangers'
 
 // ── Standard water quality parameters ────────────────────────────────────────
 const PARAMETERS = [
-  { name: 'pH', unit: '', who_min: 6.5, who_max: 8.5, desc: 'Measure of acidity/alkalinity. Critical for aquatic life. Below 6.5 or above 8.5 indicates potential issues.', category: 'Chemical' },
+  { name: 'pH', unit: '', who_min: 6.5, who_max: 9.0, desc: 'Measure of acidity/alkalinity. Critical for aquatic life. CCME aquatic-life guideline: 6.5–9.0.', category: 'Chemical' },
   { name: 'Temperature', unit: '°C', who_min: null, who_max: null, desc: 'Water temperature affects dissolved oxygen, metabolic rates, and species distribution. Natural variation expected.', category: 'Physical' },
-  { name: 'Dissolved Oxygen', unit: 'mg/L', who_min: 6, who_max: null, desc: 'Amount of oxygen dissolved in water. Below 6 mg/L can stress aquatic organisms. Below 2 mg/L is hypoxic.', category: 'Chemical' },
-  { name: 'Turbidity', unit: 'NTU', who_min: null, who_max: 5, desc: 'Measure of water clarity. Higher values indicate more suspended particles. WHO guideline: <5 NTU for drinking water.', category: 'Physical' },
-  { name: 'Conductivity', unit: 'µS/cm', who_min: null, who_max: 1500, desc: 'Electrical conductivity indicates total dissolved solids. Higher values suggest mineral content or contamination.', category: 'Physical' },
-  { name: 'Nitrate-Nitrogen', unit: 'mg/L', who_min: null, who_max: 10, desc: 'Nitrogen as nitrate. High levels from agricultural runoff or sewage. WHO guideline: <10 mg/L for drinking water.', category: 'Nutrient' },
-  { name: 'Phosphorus', unit: 'mg/L', who_min: null, who_max: 0.03, desc: 'Key nutrient driving eutrophication. Levels above 0.03 mg/L can trigger algal blooms in freshwater.', category: 'Nutrient' },
-  { name: 'Chlorine', unit: 'mg/L', who_min: 0.2, who_max: 5, desc: 'Residual chlorine in treated water. Should be 0.2–5.0 mg/L for safe disinfection.', category: 'Chemical' },
+  { name: 'Dissolved Oxygen', unit: 'mg/L', who_min: 6, who_max: null, desc: 'Amount of oxygen dissolved in water. CCME aquatic-life minimums: 6 mg/L for warm-water early life stages, 9.5 mg/L for cold-water early life stages. Below 2 mg/L is hypoxic.', category: 'Chemical' },
+  { name: 'Turbidity', unit: 'NTU', who_min: null, who_max: null, desc: 'Measure of water clarity. Higher values indicate more suspended particles. For streams, CCME limits the increase above natural background (+8 NTU short-term). Treated drinking water is held to about 1 NTU or less.', category: 'Physical' },
+  { name: 'Conductivity', unit: 'µS/cm', who_min: null, who_max: null, desc: 'Electrical conductivity indicates dissolved salts and minerals. There is no official guideline; values above roughly 800–1500 µS/cm often point to road salt or other inputs.', category: 'Physical' },
+  { name: 'Nitrate-Nitrogen', unit: 'mg/L', who_min: null, who_max: 10, desc: 'Nitrogen as nitrate. High levels from agricultural runoff or sewage. Health Canada drinking-water limit: 10 mg/L as N. CCME aquatic-life long-term guideline: about 2.9 mg/L as N.', category: 'Nutrient' },
+  { name: 'Phosphorus', unit: 'mg/L', who_min: null, who_max: 0.03, desc: 'Key nutrient driving eutrophication. Ontario\'s interim objective is 0.03 mg/L in rivers (0.02 in lakes); higher levels can feed algal blooms.', category: 'Nutrient' },
+  { name: 'Chlorine', unit: 'mg/L', who_min: 0.2, who_max: 5, desc: 'Residual chlorine in treated water. WHO guideline maximum: 5 mg/L; utilities usually keep a small residual (around 0.2 mg/L or more). Not relevant to natural water bodies.', category: 'Chemical' },
   { name: 'E. coli / Coliform', unit: 'CFU/100mL', who_min: null, who_max: 0, desc: 'Indicator of fecal contamination. Any presence in drinking water is a concern. Beach guidelines vary by jurisdiction.', category: 'Biological' },
   { name: 'Secchi Depth', unit: 'm', who_min: null, who_max: null, desc: 'Visual measure of water clarity using a Secchi disk. Deeper readings indicate clearer water. Varies by water body.', category: 'Physical' },
   { name: 'Chlorophyll-a', unit: 'µg/L', who_min: null, who_max: 10, desc: 'Indicator of algal biomass. Elevated levels (>10 µg/L) suggest eutrophic conditions and potential bloom risk.', category: 'Biological' },
-  { name: 'Alkalinity', unit: 'mg/L CaCO₃', who_min: 20, who_max: 200, desc: 'Buffering capacity of water. Low alkalinity makes water vulnerable to pH changes from acid rain or runoff.', category: 'Chemical' },
+  { name: 'Alkalinity', unit: 'mg/L CaCO₃', who_min: null, who_max: null, desc: 'Buffering capacity of water. Low alkalinity makes water vulnerable to pH changes from acid rain or runoff.', category: 'Chemical' },
 ]
 
 const CATEGORIES = ['All', 'Physical', 'Chemical', 'Nutrient', 'Biological']
@@ -48,8 +48,8 @@ function ParamCard({ p }) {
       <p style={{ color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6, margin: '0 0 10px' }}>{p.desc}</p>
       <div style={{ display: 'flex', gap: 12, fontSize: 11 }}>
         {p.unit && <span style={{ color: 'var(--text-muted)' }}>Unit: <strong style={{ color: 'var(--text)' }}>{p.unit}</strong></span>}
-        {p.who_min !== null && <span style={{ color: 'var(--text-muted)' }}>Min: <strong style={{ color: '#10b981' }}>{p.who_min}</strong></span>}
-        {p.who_max !== null && <span style={{ color: 'var(--text-muted)' }}>Max: <strong style={{ color: '#ef4444' }}>{p.who_max}</strong></span>}
+        {p.who_min !== null && <span style={{ color: 'var(--text-muted)' }}>Reference min: <strong style={{ color: '#10b981' }}>{p.who_min}</strong></span>}
+        {p.who_max !== null && <span style={{ color: 'var(--text-muted)' }}>Reference max: <strong style={{ color: '#ef4444' }}>{p.who_max}</strong></span>}
       </div>
     </div>
   )

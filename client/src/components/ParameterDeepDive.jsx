@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { X, Download, Sparkles, AlertTriangle, TrendingUp, ChevronDown, RefreshCw, Maximize2, Minimize2 } from 'lucide-react'
-import { PARAM_META, classifyValue, latestValueFor, TONE_COLOR, matchParam } from '../utils/waterParams'
+import { PARAM_META, classifyValue, latestValueFor, TONE_COLOR, matchParam, bandSourceOf } from '../utils/waterParams'
 import { getWRParameter, formatQaRange, WR_NA, WR_DOCS_URL } from '../utils/wrParameters'
 import { getPlainEnglish, unitPlain } from '../utils/plainEnglishParams'
 import api from '../utils/api'
@@ -738,7 +738,7 @@ Ground every SITE number in the stats/signals/readings above; general typical-ra
           {/* Range diagram — only for mapped parameters */}
           {meta && (
             <Collapsible icon="🎯" title="Where this reading falls"
-              hint="The coloured bar shows the science-based safety zones. Green = healthy. Amber = stressful for sensitive species. Red = dangerous. The black arrow is this site's most recent reading.">
+              hint="The coloured bar shows aquatic-life reference zones (see &ldquo;Where these zones come from&rdquo; below). Green = generally healthy. Amber = stressful for sensitive species. Red = likely harmful to aquatic life. The black arrow is this site's most recent reading.">
               <RangeBar meta={meta} pointerPct={pointerPct} pointerValue={latest?.value} />
               <ScaleLegend meta={meta} currentBandIndex={cls?.index ?? null} unit={displayUnit} />
             </Collapsible>
@@ -803,7 +803,7 @@ Ground every SITE number in the stats/signals/readings above; general typical-ra
             if (lo == null || hi == null || !(hi > lo)) return null
             return (
               <Collapsible icon="🎯" title="Where this reading falls"
-                hint="There are no colour-coded safety zones for this parameter, so we place the reading against the most meaningful published range we have — and name exactly which one it is.">
+                hint="There are no colour-coded reference zones for this parameter, so we place the reading against the most meaningful published range we have — and name exactly which one it is.">
                 <ReferenceRangeBar lo={lo} hi={hi} value={val} unit={u} title={title} caption={caption}
                   siteMin={stats?.min} siteMax={stats?.max} />
               </Collapsible>
@@ -1475,13 +1475,10 @@ function ScaleLegend({ meta, currentBandIndex, unit }) {
           )
         })}
       </div>
-      {/* Source attribution. These zones come from CCME (the Canadian national
-          aquatic-life guidelines) — waterParams.js is CCME-only by design. WR's
-          own test-kit pages show a simpler "common values" guide with slightly
-          different cut-offs, so stating the source here stops the difference
-          from reading as a contradiction to a reviewer who has both open. */}
+      {/* Source attribution — exact per parameter (only pH's band is a CCME
+          guideline; see BAND_SOURCE in waterParams.js). */}
       <div style={{ marginTop: 4, fontSize: 11, color: '#64748b', lineHeight: 1.55, padding: '8px 10px', background: '#f1f5f9', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-        These zones follow <strong style={{ color: '#334155' }}>CCME aquatic-life guidelines</strong> — the Canadian national reference for healthy surface water. Water Rangers&rsquo; test-kit pages use their own simpler &ldquo;common values&rdquo; guide, so the exact cut-offs differ slightly. Both describe the same water from different published sources; neither is a drinking-water standard.
+        <strong style={{ color: '#334155' }}>Where these zones come from:</strong> {bandSourceOf(meta?.key).long} Water Rangers&rsquo; test-kit pages use their own simpler &ldquo;common values&rdquo; guide, so cut-offs can differ. These describe conditions for aquatic life; none of them is a drinking-water standard.
       </div>
     </div>
   )
