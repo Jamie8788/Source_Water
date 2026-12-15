@@ -164,7 +164,21 @@ async function chat(messages, opts = {}) {
     const modelId = MODELS()[p]
     const label = `${p}/${modelId}`
     try {
-      const text = String(await callProvider(p, [identityNote(label), ...messages], o) || '').trim()
+      const ask = () => callProvider(p, [identityNote(label), ...messages], o)
+      let raw
+      try { raw = await ask() }
+      catch (e) {
+        // "Busy, try again shortly" (rate limit / overloaded): one short wait
+        // and retry beats failing the user. Longer waits fall through to the
+        // next provider instead.
+        const ra = Number(limitsSeen[p]?.retryAfter)
+        const wait = Number.isFinite(ra) && ra > 0 ? ra * 1000 : 2000
+        if (![429, 503].includes(e.status) || wait > 6000) throw e
+        console.log(`[llm] ${label} busy (${e.status}); retrying in ${wait} ms`)
+        await new Promise(r => setTimeout(r, wait))
+        raw = await ask()
+      }
+      const text = String(raw || '').trim()
       if (text.length > 3) { console.log(`[llm] ${label} ok`); return { text, model: label, provider: p } }
       lastErr = new Error(`${p} returned an empty answer`)
     } catch (e) {
