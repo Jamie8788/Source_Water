@@ -199,10 +199,14 @@ function numericBlock(series, { full, years, compact }) {
       const sig = mk.p < 0.05
       const dir = mk.z > 0 ? 'rising' : 'falling'
       // Under ~2 years, a "trend" can simply be the seasons (spring → summer).
-      const caveat = spanDays < 700 ? ' Covers under 2 years, so this may be a seasonal pattern rather than a long-term change.' : ''
-      lines.push(sig
-        ? `  Trend test (Mann-Kendall, ${perDate.length} dates): statistically clear ${dir} trend (p=${mk.p.toFixed(3)}), about ${mk.perYear > 0 ? '+' : ''}${r3(mk.perYear)}${u} per year.${caveat}`
-        : `  Trend test (Mann-Kendall, ${perDate.length} dates): no statistically clear trend (p=${mk.p.toFixed(2)}).`)
+      // A per-year rate from under 2 years of data is misleading (e.g. air
+      // temperature "falling 11 °C per year" is just summer → winter), so it
+      // is not given at all.
+      lines.push(!sig
+        ? `  Trend test (Mann-Kendall, ${perDate.length} dates): no statistically clear trend (p=${mk.p.toFixed(2)}).`
+        : spanDays < 700
+          ? `  Trend: only ${Math.round(spanDays / 30.4)} months of data (under 2 years), so no long-term trend can be claimed; values were mostly ${dir} over this period, which is likely the seasons. Do not call this a trend and do not give a per-year rate.`
+          : `  Trend test (Mann-Kendall, ${perDate.length} dates): statistically clear ${dir} trend (p=${mk.p.toFixed(3)}), about ${mk.perYear > 0 ? '+' : ''}${r3(mk.perYear)}${u} per year.`)
     }
   } else {
     lines.push(`  Trend: not enough spread-out dates to test (${perDate.length} dates over ${Math.round(spanDays)} days; needs ≥6 dates over ≥6 months).`)
@@ -230,7 +234,7 @@ function numericBlock(series, { full, years, compact }) {
   if (pts.length >= 8) {
     const mad = median(vals.map(v => Math.abs(v - med))) || 0
     const spikes = mad > 0 ? pts.filter(p => Math.abs(p.v - med) > 4 * 1.4826 * mad) : []
-    if (spikes.length) lines.push(`  Unusual readings for this site (far from its own median): ${spikes.slice(-5).map(p => `${r3(p.v)}${u} on ${p.d}`).join(', ')}.`)
+    if (spikes.length) lines.push(`  Unusual readings for this site (far from its own median; these are NOT QA flags, they may be real events or entry errors): ${spikes.slice(-5).map(p => `${r3(p.v)}${u} on ${p.d}`).join(', ')}.`)
   }
   if (series.equip.size && !compact) lines.push(`  Equipment used: ${[...series.equip].slice(0, 4).join('; ')}.`)
 
