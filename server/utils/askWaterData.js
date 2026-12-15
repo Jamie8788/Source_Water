@@ -10,7 +10,7 @@
 // ("bellvue" → Bellevue Marina), "worst/best sites in <town>" (a per-site
 // scorecard), and "show me" (real chart data the app draws under the answer).
 
-const { findSitesByName, looseNameMatches, suggestSites, findRegion, sitesNear, wantsData, REFERS_BACK } = require('./wrSiteFinder')
+const { findSitesByName, looseNameMatches, suggestSites, findRegion, sitesNear, wantsData, REFERS_BACK, norm } = require('./wrSiteFinder')
 const { buildSiteBrief, focusParamsFor, pretty, siteScorecard, chartData } = require('./wrSiteBrief')
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))])
@@ -30,7 +30,40 @@ const loadObs = async (helpers, loc) => {
   catch { return { loc, obs: [], ok: false } }
 }
 
+// "the cleanest lake in Ontario": a province/country is not a site name
+// ("Lake Ontario"), so it is dropped before matching names.
+const BROAD_PLACE_RE = /\b(in|across|of|around|throughout|for)\s+(all\s+of\s+)?(ontario|canada|quebec|manitoba|saskatchewan|alberta|british columbia|bc|nova scotia|new brunswick|newfoundland|pei|prince edward island|the province|the country|canada'?s)\b/gi
+
+// A site literally named after the town ("Toronto", "Sudbury, ON") is one
+// site, not the town: "sites in Toronto" must use the area search.
+const PLACE_FILLER = new Set('on ont ontario canada ca city of the qc bc'.split(' '))
+function namedAfterRegion(loc, region) {
+  const r = new Set(norm(region.name).split(' '))
+  const words = norm(loc.name).split(' ').filter(w => w && !PLACE_FILLER.has(w))
+  return words.length > 0 && words.every(w => r.has(w))
+}
+
 function findAny(text, locations) {
+  text = String(text || '').replace(BROAD_PLACE_RE, ' ')
+  const parts = String(text).split(/\s*(?:\band\b|\bvs\.?|\bversus\b|\bcompared? (?:to|with)\b|\bor\b|,|&)\s*/i).filter(p => p.trim().split(/\s+/).length >= 1 && p.trim())
+  // "compare Bellevue Marina and Gros Cap": find each named site, not just the first.
+  if (parts.length > 1 && /\b(compare|comparison|vs|versus|between|difference|better|worse|both|or|about|at|for|data|readings|info|sites?)\b/i.test(text)) {
+    const whole = findAny1(text, locations)
+    if (whole.matches.some(m => /\band\b|&|\bor\b|,/i.test(m.loc.name))) return whole // "Rice and Pigeon Lake"
+    const seen = new Set(), matches = [], spelling = []
+    let partsHit = 0
+    for (const part of parts) {
+      const one = findAny1(part, locations)
+      if (one.matches.length) partsHit++
+      for (const m of one.matches) if (!seen.has(m.loc.id)) { seen.add(m.loc.id); matches.push(m) }
+      spelling.push(...one.spelling)
+    }
+    if (partsHit > 1) return { matches: matches.slice(0, 6), spelling }
+  }
+  return findAny1(text, locations)
+}
+
+function findAny1(text, locations) {
   const strict = findSitesByName(text, locations)
   const loose = looseNameMatches(text, locations)
   // "bellevue marina": the strict pass finds sites named just "Marina" and
@@ -64,12 +97,13 @@ async function buildAskContext({ question, history = [], helpers }) {
   const userTurns = history.filter(m => m.role === 'user').map(m => m.content)
   // 2) Follow-up ("how many readings here?", "show me") → the site or area named earlier.
   let region = findRegion(q)
+  if (region && matches.length && matches.every(m => namedAfterRegion(m.loc, region))) matches = []
   let regionFromEarlier = false
   if (!matches.length && !region && (dataish || REFERS_BACK.test(q) || q.trim().split(/\s+/).length <= 5)) {
     for (const prev of [...userTurns].reverse().slice(0, 4)) {
       const m = findAny(prev, locations)
-      if (m.matches.length) { matches = m.matches; spelling = m.spelling; followUp = true; break }
       const r = findRegion(prev)
+      if (m.matches.length && !(r && m.matches.every(x => namedAfterRegion(x.loc, r)))) { matches = m.matches; spelling = m.spelling; followUp = true; break }
       if (r) { region = r; regionFromEarlier = true; break }
     }
   }
@@ -108,7 +142,7 @@ async function buildAskContext({ question, history = [], helpers }) {
       const loaded = await Promise.all(pick.map(({ loc }) => loadObs(helpers, loc)))
       const cards = loaded.map(e => ({ ...e, card: e.ok ? siteScorecard(e.loc, e.obs) : { text: `- ${e.loc.name}: observations could not be loaded right now.`, visits: 0, out: 0, checked: 0 } }))
       const header = `AREA COMPARISON: ${near.length} Water Rangers sites are within about ${region.km} km of ${region.name}. Scorecards below cover the ${pick.length} most recently sampled${focus.length && withParam.length ? ` that tested ${focus.slice(0, 3).map(pretty).join('/')}` : ''} (not every site in the area).
-HOW TO ANSWER A "WORST/BEST" QUESTION: there is no official "worst site" score. Compare the sites using the guideline-check counts below (share of readings outside CCME aquatic-life ranges), then volunteer-reported algae and QA flags. Show a small table (Site | visits | readings outside guideline | notes), name the few that stand out and why, and say plainly that sites with few visits can't be judged and that this compares community readings, not official health status. Mention that the full list is on Site Map.`
+HOW TO ANSWER A "WORST/BEST" QUESTION: there is no official "worst site" score. Compare the sites using the guideline-check counts below (share of readings outside CCME aquatic-life ranges), then volunteer-reported algae and QA flags. The guideline checks cover ONLY pH, dissolved oxygen and chloride (CCME is Canada's guideline, used here as a reference); never say other parameters are "within guidelines". Show a small table (Site | visits | readings outside guideline | notes), name the few that stand out and why, and say plainly that sites with few visits can't be judged and that this compares community readings, not official health status. Mention that the full list is on Site Map.`
       return {
         mode: 'rank',
         context: header + '\n\nSITE SCORECARDS:\n' + cards.map(c => `${c.card.text} [Wet Lab: ${wetLabLink(c.loc)}]`).join('\n'),
@@ -125,7 +159,13 @@ HOW TO ANSWER A "WORST/BEST" QUESTION: there is no official "worst site" score. 
       ...e, km: pick[i].km,
       text: e.ok ? buildSiteBrief(e.loc, e.obs, { question: topicText, compact: true }).text : `SITE: ${e.loc.name} — observations could not be loaded right now.`,
     }))
-    const header = `AREA: ${near.length} Water Rangers sites are within about ${region.km} km of ${region.name}` +
+    // "mystery creek near Timmins": a named water body that no site is called.
+    const NOT_NAMES = new Set('the a an my our this that which any what local nearby closest same other each every big small little'.split(' '))
+    const missing = [...new Set([...` ${norm(q)} `.matchAll(/\b([a-z]{3,})\s+(creek|lake|river|pond|bay|brook|marsh|beach|stream)\b/g)]
+      .map(m => m[1] + ' ' + m[2]))]
+      .filter(p => !NOT_NAMES.has(p.split(' ')[0]) && !norm(region.name).includes(p.split(' ')[0]) && !locations.some(l => norm(l.name).includes(p)))
+    const header = (missing.length ? `NAME NOT FOUND: no monitoring site is named "${missing.join('", "')}". Say that first. Do not describe that water body or give "typical" values for it; offer the real nearby sites below instead.\n` : '') +
+      `AREA: ${near.length} Water Rangers sites are within about ${region.km} km of ${region.name}` +
       (focus.length ? `; ${withParam.length} of them have tested ${focus.slice(0, 3).map(pretty).join('/')}` : '') +
       `. Below: the ${briefs.length} most recently sampled${focus.length && withParam.length ? ' of those' : ''} (not every site in the area). Say this clearly when answering.`
     return {
@@ -165,7 +205,7 @@ HOW TO ANSWER A "WORST/BEST" QUESTION: there is no official "worst site" score. 
   if (wantRank && /\b(sites?|places?|spots?|locations?|lakes?|rivers?|creeks?|beach(es)?)\b/i.test(q)) {
     return {
       ...none, mode: 'not_found', sig: 'rank-noplace',
-      context: `SITE DATA STATUS: the question asks to compare or rank sites but names no town or area, and there are ${locations.length.toLocaleString()} Water Rangers sites across Canada. Ask which town or area they mean (for example "near Sault Ste. Marie" or "around Elliot Lake"), and explain in one line that you'd then compare the most recently sampled sites there. Never guess readings.`,
+      context: `SITE DATA STATUS: the question asks to compare or rank sites but names no town or area, and there are ${locations.length.toLocaleString()} Water Rangers sites (mostly in Canada, also the UK, the US and elsewhere). Ask which town or area they mean (for example "near Sault Ste. Marie" or "around Elliot Lake"), and explain in one line that you'd then compare the most recently sampled sites there. Never guess readings.`,
     }
   }
 

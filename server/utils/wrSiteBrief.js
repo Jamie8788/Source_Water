@@ -215,7 +215,7 @@ function numericBlock(series, { full, years, compact }) {
     const outSafe = pts.filter(p => !inBand(ref.qaSafe, p.v))
     const outExt = pts.filter(p => !inBand(ref.qaExtreme, p.v))
     const parts = []
-    if (ref.qaSafe) parts.push(`usual range ${bandText(ref.qaSafe, unit)} (outside = "needs review"): ${outSafe.length} reading(s) outside${outSafe.length ? ' — ' + outSafe.slice(-5).map(p => `${r3(p.v)} on ${p.d}`).join(', ') : ''}`)
+    if (ref.qaSafe) parts.push(`entry-check range ${bandText(ref.qaSafe, unit)} (outside = "needs review"; this only catches typos/unit errors, it is NOT a normal or healthy range for water): ${outSafe.length} reading(s) outside${outSafe.length ? ' — ' + outSafe.slice(-5).map(p => `${r3(p.v)} on ${p.d}`).join(', ') : ''}`)
     if (ref.qaExtreme) parts.push(`outside ${bandText(ref.qaExtreme, unit)} = "issue detected": ${outExt.length}`)
     lines.push(`  Water Rangers automatic-QA check: ${parts.join('; ')}.`)
   } else if (ref && !unitMatches) {

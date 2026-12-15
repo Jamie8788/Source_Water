@@ -31,7 +31,10 @@ const GENERIC = new Set(('creek river lake pond bay beach park road rd st street
 const TOO_COMMON = new Set(('this that here there what which where when how many much data site sites reading readings level ' +
   'test tests show tell about any some find spike trend change changed algae ph oxygen temperature conductivity ' +
   'clear clean good bad high low summer winter spring fall autumn season seasonal today local nearby healthy warm cold ' +
-  'swim swimming fish fishing drink drinking safe quality weather rain storm salt salty road roads snow ice').split(/\s+/))
+  'swim swimming fish fishing drink drinking safe quality weather rain storm salt salty road roads snow ice ' +
+  'runoff stormwater drain drains sewage sewer wastewater erosion flood flooding groundwater well wells septic farm farms ' +
+  'deep deeper deepest depth big bigger biggest large largest long longest wide cold colder warmest volunteer volunteers ' +
+  'canada ontario england scotland wales britain uk usa america states province country world').split(/\s+/))
 
 function tokens(s) { return norm(s).split(' ').filter(Boolean) }
 
@@ -225,8 +228,17 @@ function candidateWords(question) {
   return list.map((t, i) => ({ t, i })).filter(({ t, i }) =>
     t.length >= 5 && !/\d/.test(t) && !GENERIC.has(t) && !TOO_COMMON.has(t) && !QWORDS.has(t) &&
     !/^(my|our|your|his|her|their)$/.test(list[i - 1] || '') &&
-    (short || CUE.has(list[i - 1]) || WATERBODY.has(list[i + 1]) || WATERBODY.has(list[i - 1]))
+    (short || isCue(list[i - 1]) || WATERBODY.has(list[i + 1]) || WATERBODY.has(list[i - 1]))
   ).map(x => x.t)
+}
+// A cue word, allowing for fast typing: "abou", "abt", "bout", "aboit" → about.
+const CUE_TYPOS = new Set('abou abot abut abt bout aboit abour abotu baout aobut abuot nera naer naear calld caled nmaed'.split(' '))
+function isCue(w) {
+  if (!w) return false
+  if (CUE.has(w) || CUE_TYPOS.has(w)) return true
+  if (w.length < 4) return false
+  for (const c of ['about', 'around', 'called', 'named']) if (w[0] === c[0] && editDistance(w, c, 1) <= 1) return true
+  return false
 }
 
 // Closest site-name word to a (possibly misspelled) word: same first letter,
@@ -341,6 +353,7 @@ const PLACES = [
   ['toronto|gta', 'Toronto, ON', 43.653, -79.383, 40],
   ['hamilton', 'Hamilton, ON', 43.256, -79.869, 25],
   ['london ontario|london on', 'London, ON', 42.984, -81.246, 25],
+  ['london england|london uk|central london|greater london', 'London, UK', 51.507, -0.128, 25],
   ['windsor', 'Windsor, ON', 42.317, -83.036, 25],
   ['kitchener|waterloo', 'Kitchener-Waterloo, ON', 43.451, -80.493, 25],
   ['montreal', 'Montréal, QC', 45.502, -73.567, 40],
