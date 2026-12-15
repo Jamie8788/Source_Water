@@ -1871,11 +1871,15 @@ function AIEntry({ r }) {
   const [showPrompt, setShowPrompt] = useState(false)
   const f = featureOf(r.kind === 'auto' ? 'param-explainer' : r.source)
   const isAuto = r.kind === 'auto'
-  // Every app page needs a login, so a row with no user is either an older
-  // entry (the old code never recorded who asked) or a request whose sign-in
-  // token had expired. Say which, instead of calling them visitors.
-  const who = r.display_name || r.username || (r.user_id ? 'User ' + r.user_id
-    : (r.response == null ? 'User not recorded (older entry)' : 'Unidentified (sign-in had expired)'))
+  // Rows without a person: 'expired' = a sign-in was sent but had expired;
+  // no user and no saved answer = an older entry (the old code never recorded
+  // who asked); no user with an answer = no sign-in was sent at all (a direct
+  // call to the AI endpoint, e.g. a developer test), not a site visitor.
+  const who = r.display_name || r.username || (
+    r.user_id === 'expired' ? 'Signed-in user (session had expired)'
+    : r.user_id ? 'User ' + r.user_id
+    : r.response == null ? 'User not recorded (older entry)'
+    : 'No sign-in sent (direct API call / test)')
   const isPreset = PRESET_QUESTIONS.has(String(r.prompt || '').trim())
   const chip = (bg, fg, text, title) => (
     <span title={title} style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{text}</span>
