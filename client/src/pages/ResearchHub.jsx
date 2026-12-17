@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import api from '../utils/api'
 import PageAmbience from '../components/layout/PageAmbience'
+import QuotaBubble from '../components/QuotaBubble'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const TABS = [
@@ -123,6 +124,11 @@ function ScannerTab() {
   const [loading, setLoading]     = useState(false)
   const [saving, setSaving]       = useState(false)
   const [saved, setSaved]         = useState(false)
+  // Real AI questions left today, from the server (admins: unlimited).
+  const [quota, setQuota]         = useState(null)
+  useEffect(() => { api.get('/research/my-quota').then(r => setQuota(r.data)).catch(() => {}) }, [])
+  const noteQuota = (q) => { if (q && (q.unlimited || q.remaining != null)) setQuota(prev => q.unlimited ? q : { ...prev, ...q }) }
+  const limitText = (err) => err?.response?.status === 429 ? (err.response.data?.reply || err.response.data?.error) : null
   const fileRef   = useRef()
   const inputRef  = useRef()
   const bottomRef = useRef()
@@ -151,8 +157,11 @@ function ScannerTab() {
         }, { timeout: 60000 })
         setMessages(prev => [...prev, { role: 'assistant', text: data.reply, model: data.model }])
         if (data.extracted) setExtracted(data.extracted)
+        noteQuota(data.quota)
       } catch (err) {
-        setMessages(prev => [...prev, { role: 'assistant', text: '**Error:** Could not analyze image. Make sure `GEMINI_API_KEY` is set in your Render environment variables, then try again.', error: true }])
+        const lim = limitText(err)
+        if (lim) noteQuota(err.response.data.quota)
+        setMessages(prev => [...prev, { role: 'assistant', text: lim || 'Could not analyze the image just now. Please try again in a minute (a failed attempt does not use one of your questions).', error: true }])
       }
       setLoading(false)
     }
@@ -181,8 +190,11 @@ function ScannerTab() {
         extractedContext: extracted,
       }, { timeout: 30000 })
       setMessages(prev => [...prev, { role: 'assistant', text: data.reply, model: data.model }])
-    } catch {
-      setMessages(prev => [...prev, { role: 'assistant', text: 'Error reaching AI — please try again.', error: true }])
+      noteQuota(data.quota)
+    } catch (err) {
+      const lim = limitText(err)
+      if (lim) noteQuota(err.response.data.quota)
+      setMessages(prev => [...prev, { role: 'assistant', text: lim || 'Error reaching AI — please try again.', error: true }])
     }
     setLoading(false)
     inputRef.current?.focus()
@@ -393,6 +405,8 @@ function ScannerTab() {
           <div ref={bottomRef} />
         </div>
 
+        {/* AI questions left today */}
+        {quota && <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '6px 12px 0' }}><QuotaBubble quota={quota} /></div>}
         {/* Input bar */}
         <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', padding: '10px 12px', display: 'flex', gap: 8, alignItems: 'flex-end', background: 'rgba(0,0,0,0.15)' }}>
           <button

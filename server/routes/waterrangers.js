@@ -10,7 +10,7 @@ const { requireAuth, requireAdmin } = require('../middleware/auth')
 const { logAiPrompt } = require('../utils/aiLog')
 const llm = require('../utils/llm')
 const { buildSiteBrief } = require('../utils/wrSiteBrief')
-const { makeCache, clampMessages, usageToday, reserve: reserveGlobal } = require('../utils/aiGuard')
+const { makeCache, clampMessages, usageToday, reserve: reserveGlobal, isAdmin } = require('../utils/aiGuard')
 const WR_PARAMS = require('../data/wrParameters.json').parameters
 const { loadSnapshot, saveSnapshot } = require('../utils/wrSnapshot')
 
@@ -809,9 +809,13 @@ router.post('/agent', requireAuth, async (req, res) => {
   // ── Per-user daily guardrail (Postgres-backed). Reserve one drop up front;
   //    if the user is at their cap, refuse before spending any AI. ──
   const userId = req.user?.id
+  // Admin accounts have no drops limit (their questions are still counted
+  // in the shared daily total).
+  const admin = isAdmin(req.user)
+  const refund = () => admin ? null : refundDrop(userId)
   let drop
   try {
-    drop = await reserveDrop(userId)
+    drop = admin ? { allowed: true, unlimited: true } : await reserveDrop(userId)
   } catch (e) {
     console.error('[WR Agent] reserveDrop failed:', e.message)
     drop = { allowed: true, remaining: null, limit: AI_DAILY_LIMIT } // fail-open on DB hiccup, never block a paying feature
@@ -868,9 +872,9 @@ router.post('/agent', requireAuth, async (req, res) => {
     const messages = [{ role: 'system', content: systemPrompt }, ...priorTurns, { role: 'user', content: String(question).slice(0, 1500) }]
 
     // Shared daily budget across all AI features (see utils/aiGuard.js).
-    const globalSlot = await reserveGlobal({})
+    const globalSlot = await reserveGlobal({ unlimited: admin })
     if (!globalSlot.ok) {
-      await refundDrop(userId)
+      await refund()
       return res.status(429).json({ error: 'global_limit', answer: "The AI has reached today's shared usage limit for the whole platform (it keeps the service free for everyone). It resets at midnight UTC. Charts, trends and anomalies still work. This attempt did not use one of your drops." })
     }
     let result
@@ -883,7 +887,7 @@ router.post('/agent', requireAuth, async (req, res) => {
       logAiPrompt({ userId, source: 'wetlab-agent', prompt: question, provider: null, ok: false, response: '[no answer: all AI providers failed]', site: siteName || 'global' })
       // The AI never answered — give the reserved drop back so an outage
       // doesn't cost the user one of their daily questions.
-      await refundDrop(userId)
+      await refund()
       await globalSlot.release()
       return res.status(503).json({
         error: 'AI unavailable',
@@ -897,7 +901,7 @@ router.post('/agent', requireAuth, async (req, res) => {
       answer: result.text,
       provider: result.provider,
       grounding: { site: siteName || 'global', mode },
-      quota: {
+      quota: admin ? { unlimited: true } : {
         limit: drop?.limit ?? AI_DAILY_LIMIT,
         used: drop?.count ?? null,
         remaining: drop?.remaining ?? null,
@@ -909,7 +913,7 @@ router.post('/agent', requireAuth, async (req, res) => {
   } catch (e) {
     console.error('[WR Agent] Error:', e)
     // Unexpected server error after reserving — refund so a crash isn't charged.
-    await refundDrop(userId)
+    await refund()
     res.status(500).json({ error: e.message })
   }
 })
@@ -918,6 +922,7 @@ router.post('/agent', requireAuth, async (req, res) => {
 // so the UI shows the correct number the moment the tab opens (on any device),
 // not just after the first question.
 router.get('/my-drops', requireAuth, async (req, res) => {
+  if (isAdmin(req.user)) return res.json({ unlimited: true, limit: AI_DAILY_LIMIT, used: null, remaining: null })
   try {
     const cur = await db.get(`SELECT count FROM ai_usage WHERE user_id = ? AND usage_date = ?`, [String(req.user.id), utcDay()])
     const used = cur?.count ?? 0
