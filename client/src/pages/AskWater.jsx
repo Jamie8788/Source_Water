@@ -15,6 +15,7 @@ import NibiMascotLive from '../components/NibiMascotLive'
 import api from '../utils/api'
 import MarkdownLite from '../components/MarkdownLite'
 import AskChart from '../components/AskChart'
+import QuotaBubble from '../components/QuotaBubble'
 import { speakAsNibi } from '../utils/voice'
 
 // ── Content ───────────────────────────────────────────────────────────────────
@@ -220,6 +221,10 @@ export default function AskWater() {
   const [messages, setMessages] = useState([{role:'assistant',content:GREETING}])
   const [input,    setInput]    = useState('')
   const [status,   setStatus]   = useState('idle')
+  // Real questions left today from the server (visitors by IP, signed-in by
+  // account, admins unlimited). Hidden until the server answers.
+  const [quota,    setQuota]    = useState(null)
+  useEffect(()=>{ api.get('/ai/my-quota').then(r=>setQuota(r.data)).catch(()=>{}) },[])
   // Voice is OFF until the user asks for it — Water used to start talking by
   // itself every time the page opened. The choice is remembered per device.
   const [voiceOn,  setVoiceOn]  = useState(() => {
@@ -354,6 +359,7 @@ export default function AskWater() {
       })
       const reply=stripEmojis(data.reply?.trim()||"Hmm, I had a brain bubble! Try again?")
       setMessages(p=>[...p,{role:'assistant',content:reply,model:data.model,sources:data.sources,chart:data.chart||null,cached:data.cached}])
+      if (data.quota&&(data.quota.unlimited||data.quota.remaining!=null)) setQuota(q=>data.quota.unlimited?data.quota:{...q,...data.quota})
       if (voiceRef.current) {
         speakText(reply)
       } else {
@@ -578,7 +584,8 @@ export default function AskWater() {
           <div ref={bottomRef}/>
         </div>
 
-        <div style={{display:'flex',gap:8,marginTop:12,flexShrink:0}}>
+        {quota&&<div style={{display:'flex',justifyContent:'flex-end',marginTop:10}}><QuotaBubble quota={quota}/></div>}
+        <div style={{display:'flex',gap:8,marginTop:quota?6:12,flexShrink:0}}>
           <input data-tour="ask-input" value={input} onChange={e=>setInput(e.target.value)}
             onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage(input)}}}
             placeholder="Ask about water quality, lakes, ecosystems…"

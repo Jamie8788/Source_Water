@@ -10,7 +10,9 @@
 //     IP (the raw IP is never stored).
 //       AI_ASK_DAILY_LIMIT        default 40   (signed-in, Ask Water)
 //       AI_ASK_ANON_DAILY_LIMIT   default 20   (visitors, Ask Water)
+//       AI_RESEARCH_DAILY_LIMIT   default 10   (signed-in, Research Hub chat + image scan)
 //     Wet Lab keeps its own "drops" limit (AI_DAILY_LIMIT, default 5).
+//     Admin accounts have no personal or global limit (still counted).
 //  3. Global daily budget across ALL AI features (AI_GLOBAL_DAILY_LIMIT,
 //     default 1500 ≈ what the current free Groq+Gemini tiers allow per day).
 //     Raise it when you move to a paid plan. 0 = no global cap.
@@ -30,7 +32,13 @@ const LIMITS = () => ({
   askUser: num(process.env.AI_ASK_DAILY_LIMIT, 40),
   askAnon: num(process.env.AI_ASK_ANON_DAILY_LIMIT, 20),
   global: num(process.env.AI_GLOBAL_DAILY_LIMIT, 1500),
+  research: num(process.env.AI_RESEARCH_DAILY_LIMIT, 10),
 })
+
+// Admins (users.is_admin) have no AI limits anywhere: their questions still
+// count toward the shared daily total (so the admin panel stays accurate),
+// but they are never refused.
+const isAdmin = (user) => !!(user && user.is_admin)
 
 const utcDay = () => new Date().toISOString().slice(0, 10)
 
@@ -60,6 +68,26 @@ async function take(key, limit) {
   }
 }
 
+// Count one use without any limit (admins).
+async function bump(key) {
+  try {
+    await db.run(
+      `INSERT INTO ai_usage (user_id, usage_date, count) VALUES (?, ?, 1)
+       ON CONFLICT (user_id, usage_date) DO UPDATE SET count = ai_usage.count + 1`,
+      [key, utcDay()]
+    )
+  } catch (e) { console.log('[aiGuard] bump failed:', e.message) }
+}
+
+// Read-only: how many of a personal limit are left today (for the UI bubble).
+async function peek(key, limit) {
+  try {
+    const row = await db.get(`SELECT count FROM ai_usage WHERE user_id = ? AND usage_date = ?`, [key, utcDay()])
+    const used = row?.count ?? 0
+    return { limit, used, remaining: Math.max(0, limit - used) }
+  } catch { return { limit, used: null, remaining: null } }
+}
+
 async function giveBack(key) {
   try {
     await db.run(`UPDATE ai_usage SET count = CASE WHEN count > 0 THEN count - 1 ELSE 0 END WHERE user_id = ? AND usage_date = ?`, [key, utcDay()])
@@ -69,8 +97,12 @@ async function giveBack(key) {
 // Reserve the global budget, then the personal one. Returns
 // { ok, reason, quota, release() } — call release() if the AI then fails so
 // an outage never costs anyone a question.
-async function reserve({ personalKey, personalLimit }) {
+async function reserve({ personalKey, personalLimit, unlimited = false }) {
   const L = LIMITS()
+  if (unlimited) {
+    await bump('__global__')
+    return { ok: true, quota: { unlimited: true }, release: async () => { await giveBack('__global__') } }
+  }
   const g = await take('__global__', L.global)
   if (!g.allowed) return { ok: false, reason: 'global', quota: null, release: async () => {} }
   let p = { allowed: true, remaining: null, limit: null }
@@ -127,4 +159,4 @@ const limitMsg = { error: 'rate_limited', reply: 'You are sending questions very
 const askBurst = rateLimit({ windowMs: 60_000, max: num(process.env.AI_ASK_PER_MINUTE, 10), standardHeaders: true, legacyHeaders: false, message: limitMsg })
 const publicBurst = rateLimit({ windowMs: 60_000, max: num(process.env.AI_PUBLIC_PER_MINUTE, 30), standardHeaders: true, legacyHeaders: false, message: limitMsg })
 
-module.exports = { reserve, usageToday, LIMITS, ipKey, makeCache, hashKey, clampMessages, askBurst, publicBurst }
+module.exports = { reserve, peek, isAdmin, usageToday, LIMITS, ipKey, makeCache, hashKey, clampMessages, askBurst, publicBurst }
