@@ -5,6 +5,8 @@ const router = require('express').Router()
 const { requireAuth } = require('../middleware/auth')
 const db = require('../db/connection')
 const multer = require('multer')
+const guard = require('../utils/aiGuard')
+const { logAiPrompt } = require('../utils/aiLog')
 
 const GEMINI_KEY = process.env.GEMINI_API_KEY
 const GROQ_KEY   = process.env.GROQ_API_KEY
@@ -81,7 +83,7 @@ async function callGemini(contents) {
     if (!res.ok) return null
     const data = await res.json()
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text
-    if (text?.trim()) { console.log('[gemini] OK'); return { text, model: 'Gemini 2.5 Flash' } }
+    if (text?.trim()) { console.log('[gemini] OK'); return { text, model: 'gemini/gemini-2.5-flash' } }
   } catch (e) { console.log('[gemini] failed:', e.message) }
   return null
 }
@@ -96,7 +98,7 @@ async function callGroq(messages) {
       body: JSON.stringify({ model: 'llama-3.3-70b-versatile', messages, max_tokens: 1500, temperature: 0.0 }),
     })
     clearTimeout(timer)
-    if (res.ok) { const data = await res.json(); const text = data.choices?.[0]?.message?.content; if (text?.trim()) return { text, model: 'Groq Llama 3.1' } }
+    if (res.ok) { const data = await res.json(); const text = data.choices?.[0]?.message?.content; if (text?.trim()) return { text, model: 'groq/llama-3.3-70b-versatile' } }
   } catch (e) { console.log('[groq] failed:', e.message) }
   return null
 }
@@ -111,7 +113,7 @@ async function callGroqVision(imageBase64, mime, prompt) {
       body: JSON.stringify({ model: 'llama-3.2-90b-vision-preview', messages: [{ role: 'system', content: WATER_AI_SYSTEM }, { role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${mime};base64,${imageBase64}` } }] }], max_tokens: 1500, temperature: 0.0 }),
     })
     clearTimeout(timer)
-    if (res.ok) { const data = await res.json(); const text = data.choices?.[0]?.message?.content; if (text?.trim()) return { text, model: 'Groq Llama Vision' } }
+    if (res.ok) { const data = await res.json(); const text = data.choices?.[0]?.message?.content; if (text?.trim()) return { text, model: 'groq/llama-3.2-90b-vision-preview' } }
   } catch (e) { console.log('[groq-vision] failed:', e.message) }
   return null
 }
@@ -123,10 +125,32 @@ function parseExtraction(text) {
   return null
 }
 
+// ── Daily limit for Research Hub AI (chat + image scan share it). Same rules
+//    as the rest of the app: per account per UTC day, the shared global
+//    budget, admins unlimited, and a failed AI call gives the question back.
+//    Every question is recorded in Admin → AI Tracking. ──
+function researchSlot(user) {
+  if (guard.isAdmin(user)) return guard.reserve({ unlimited: true })
+  return guard.reserve({ personalKey: 'research:u:' + user.id, personalLimit: guard.LIMITS().research })
+}
+function limitReply(slot) {
+  return slot.reason === 'global'
+    ? "The AI has reached today's shared usage limit for the whole platform. It resets at midnight UTC."
+    : `You've used all ${guard.LIMITS().research} of today's Research Hub AI questions. They refill at midnight UTC.`
+}
+
+// GET /api/research/my-quota — questions left today (read-only, for the bubble).
+router.get('/my-quota', requireAuth, async (req, res) => {
+  if (guard.isAdmin(req.user)) return res.json({ unlimited: true })
+  res.json(await guard.peek('research:u:' + req.user.id, guard.LIMITS().research))
+})
+
 router.post('/chat', requireAuth, async (req, res) => {
   try {
     const { message, imageBase64, imageMime, history = [], extractedContext } = req.body
     if (!message) return res.status(400).json({ error: 'message required' })
+    const slot = await researchSlot(req.user)
+    if (!slot.ok) return res.status(429).json({ error: 'daily_limit', reply: limitReply(slot), quota: slot.quota || { remaining: 0 } })
     let result = null
     if (imageBase64) {
       const contents = []
@@ -144,10 +168,16 @@ router.post('/chat', requireAuth, async (req, res) => {
       if (GEMINI_KEY) result = await callGemini(contents)
       if (!result) result = await callGroq([{ role: 'system', content: systemWithContext }, ...history.map(h => ({ role: h.role === 'model' ? 'assistant' : h.role, content: h.content || h.text || '' })), { role: 'user', content: message }])
     }
-    if (!result) return res.status(503).json({ error: 'AI unavailable — please try again' })
+    const promptText = (imageBase64 ? '[image] ' : '') + String(message)
+    if (!result) {
+      await slot.release()
+      logAiPrompt({ userId: req.user.id, source: 'research-hub', prompt: promptText, provider: null, ok: false, response: '[no answer: all AI providers failed]' })
+      return res.status(503).json({ error: 'AI unavailable — please try again (this did not use one of your questions)' })
+    }
     const extracted = imageBase64 ? parseExtraction(result.text) : null
     const displayText = result.text.replace(/<extraction>[\s\S]*?<\/extraction>/g, '').trim()
-    res.json({ reply: displayText, model: result.model, extracted })
+    res.json({ reply: displayText, model: result.model, extracted, quota: slot.quota })
+    logAiPrompt({ userId: req.user.id, source: 'research-hub', prompt: promptText, provider: result.model, ok: true, response: displayText })
   } catch (err) {
     console.error('[research/chat]', err)
     res.status(500).json({ error: err.message })
@@ -157,15 +187,22 @@ router.post('/chat', requireAuth, async (req, res) => {
 router.post('/scan', requireAuth, upload.single('image'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No image provided' })
+    const slot = await researchSlot(req.user)
+    if (!slot.ok) return res.status(429).json({ error: limitReply(slot), quota: slot.quota || { remaining: 0 } })
     const base64 = req.file.buffer.toString('base64')
     const mime   = req.file.mimetype || 'image/jpeg'
     const PROMPT = `Analyze this water quality image. Extract ALL parameters. Return ONLY a JSON object:\n{"date":null,"time":null,"location":null,"observer":null,"ph":null,"temperature_c":null,"turbidity_ntu":null,"dissolved_oxygen_mgl":null,"conductivity_us_cm":null,"nitrates_mgl":null,"phosphorus_mgl":null,"chlorine_mgl":null,"hardness_mgl":null,"alkalinity_mgl":null,"tds_mgl":null,"water_color":null,"odor":null,"weather":null,"notes":null,"confidence":85,"fields_found":[]}`
     let result = GEMINI_KEY ? await callGemini([{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: base64 } }, { text: PROMPT }] }]) : null
     if (!result) result = await callGroqVision(base64, mime, PROMPT)
-    if (!result) return res.status(503).json({ error: 'Vision AI unavailable' })
+    if (!result) {
+      await slot.release()
+      logAiPrompt({ userId: req.user.id, source: 'research-hub', prompt: '[image scan]', provider: null, ok: false, response: '[no answer: all AI providers failed]' })
+      return res.status(503).json({ error: 'Vision AI unavailable (this did not use one of your questions)' })
+    }
     let parsed = {}
     try { const m = result.text.match(/\{[\s\S]*\}/); if (m) parsed = JSON.parse(m[0]); else parsed = { notes: result.text, confidence: 40 } } catch { parsed = { notes: result.text, confidence: 40 } }
-    res.json({ extracted: parsed, model: result.model })
+    res.json({ extracted: parsed, model: result.model, quota: slot.quota })
+    logAiPrompt({ userId: req.user.id, source: 'research-hub', prompt: '[image scan]', provider: result.model, ok: true, response: result.text })
   } catch (err) { res.status(500).json({ error: err.message }) }
 })
 

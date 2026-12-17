@@ -27,6 +27,7 @@ import { getWRParameter, WR_DOCS_URL } from '../utils/wrParameters'
 import { getPlainEnglish, unitPlain } from '../utils/plainEnglishParams'
 import ParameterDeepDive from '../components/ParameterDeepDive'
 import MarkdownLite from '../components/MarkdownLite'
+import QuotaBubble from '../components/QuotaBubble'
 import { equipmentName } from '../api/wrEquipment'
 
 // General reference ranges for aquatic life (NOT WHO or drinking-water
@@ -881,20 +882,26 @@ function ResearchAI({ site, observations, analysis }) {
   // The server also limits, but a free instance can restart and lose its count;
   // the browser count (per calendar day) is the reliable wall for real users.
   // Bumped to the server's number whenever the server says fewer remain. ──
-  const DAILY_LIMIT = 5
+  // Limit comes from the server (AI_DAILY_LIMIT); 5 until it answers.
+  // Admin accounts are unlimited (server says { unlimited: true }).
+  const [unlimited, setUnlimited] = useState(false)
+  const [DAILY_LIMIT, setDailyLimit] = useState(5)
   const dropsKey = `wr_drops_${new Date().toISOString().slice(0, 10)}`
   const readUsed = () => { try { return parseInt(localStorage.getItem(dropsKey) || '0', 10) || 0 } catch { return 0 } }
   const [used, setUsed] = useState(readUsed())
   const persistUsed = (n) => { setUsed(n); try { localStorage.setItem(dropsKey, String(n)) } catch { /* ignore */ } }
   const remaining = Math.max(0, DAILY_LIMIT - used)
-  const outOfDrops = remaining <= 0
+  const outOfDrops = !unlimited && remaining <= 0
 
   // On open, sync to the server's real per-user count (authoritative across
   // devices/tabs/networks). Reconcile upward so we never show more than allowed.
   useEffect(() => {
     let alive = true
     api.get('/wr/my-drops').then(r => {
-      if (!alive || r?.data?.used == null) return
+      if (!alive || !r?.data) return
+      if (r.data.unlimited) { setUnlimited(true); return }
+      if (r.data.limit) setDailyLimit(r.data.limit)
+      if (r.data.used == null) return
       const serverUsed = r.data.used
       if (serverUsed > readUsed()) persistUsed(serverUsed)
     }).catch(() => { /* offline / not logged in — keep local count */ })
@@ -968,9 +975,12 @@ IMPORTANT: This is REAL data loaded directly from Water Rangers API for this spe
       setMessages(prev => [...prev, { role: 'assistant', content: data.answer + footer }])
       // Count this drop. Reconcile with the server: if it says fewer remain
       // (e.g. asked from another device), jump the local count up to match.
-      let n = readUsed() + 1
-      if (data.quota && data.quota.remaining != null) n = Math.max(n, DAILY_LIMIT - data.quota.remaining)
-      persistUsed(n)
+      if (data.quota?.unlimited) setUnlimited(true)
+      else {
+        let n = readUsed() + 1
+        if (data.quota && data.quota.remaining != null) n = Math.max(n, DAILY_LIMIT - data.quota.remaining)
+        persistUsed(n)
+      }
     } catch (e) {
       const friendly = e.response?.data?.answer
         || (e.response?.status === 429 ? "You've reached today's AI question limit. The other tabs still work — try again tomorrow." : null)
@@ -989,20 +999,9 @@ IMPORTANT: This is REAL data loaded directly from Water Rangers API for this spe
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
         <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-          💧 Each answer uses one <strong>drop</strong> — {dropsLimit} free AI drops a day
+          💧 Each answer uses one <strong>drop</strong>{unlimited ? '' : ` — ${dropsLimit} free AI drops a day`}
         </div>
-        {dropsLeft != null && (
-          <div title="Your daily AI questions (drops) reset every 24 hours" style={{
-            fontSize: 10.5, fontWeight: 700, padding: '3px 9px', borderRadius: 20, whiteSpace: 'nowrap',
-            background: dropsLeft === 0 ? 'rgba(239,68,68,.12)' : 'rgba(56,189,248,.12)',
-            border: `1px solid ${dropsLeft === 0 ? 'rgba(239,68,68,.3)' : 'rgba(56,189,248,.3)'}`,
-            color: dropsLeft === 0 ? '#f87171' : '#38bdf8',
-          }}>
-            {dropsLeft === 0
-              ? '💧 0 drops left — refills tomorrow'
-              : `💧 ${dropsLeft} of ${dropsLimit} drops left today`}
-          </div>
-        )}
+        <QuotaBubble noun="drop" quota={unlimited ? { unlimited: true } : { limit: dropsLimit, remaining: dropsLeft }} />
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
         {PRESETS.map(p => (

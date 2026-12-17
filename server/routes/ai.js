@@ -121,16 +121,20 @@ const PUBLIC_SOURCES = new Set(['ask-water-public', 'param-explainer', 'dataset-
 // answer where possible. Token → user id is cached for 10 minutes so 10k users
 // don't trigger a Supabase auth lookup on every question.
 const tokenUserCache = guard.makeCache(5000, 10 * 60 * 1000)
+// Also sets req.aiAdmin (true for admin accounts, which have no AI limits).
 function softUserId(req) {
   return new Promise(resolve => {
     const auth = req.headers.authorization
     if (!auth) return resolve(null)
     const k = guard.hashKey(auth)
     const hit = tokenUserCache.get(k)
-    if (hit !== null && hit !== undefined) return resolve(hit === 'anon' ? null : hit)
-    const done = (id) => { tokenUserCache.set(k, id == null ? 'anon' : id); resolve(id) }
+    if (hit) { req.aiAdmin = !!hit.admin; return resolve(hit.id) }
+    const done = (user) => {
+      const v = { id: user?.id ?? null, admin: guard.isAdmin(user) }
+      tokenUserCache.set(k, v); req.aiAdmin = v.admin; resolve(v.id)
+    }
     const fakeRes = { status() { return fakeRes }, json() { done(null) } }
-    Promise.resolve(requireAuth(req, fakeRes, () => done(req.user?.id ?? null))).catch(() => done(null))
+    Promise.resolve(requireAuth(req, fakeRes, () => done(req.user))).catch(() => done(null))
   })
 }
 
@@ -160,7 +164,8 @@ router.post('/public-chat', guard.publicBurst, async (req, res) => {
       res.json({ reply: hit.text, model: hit.model, cached: true })
       return log({ provider: hit.model + ' (cached)', ok: true, response: hit.text })
     }
-    const slot = await guard.reserve({})
+    await softUserId(req)
+    const slot = await guard.reserve({ unlimited: !!req.aiAdmin })
     if (!slot.ok) {
       res.json({ reply: "The AI has reached today's shared usage limit. It resets at midnight UTC; please try again then.", limited: true })
       return log({ provider: null, ok: false, response: '[daily limit reached]' })
@@ -247,6 +252,17 @@ ${dataBlock}` : ''}${chart ? `
 CHART: the app is showing a real line chart of ${chart.label}${chart.unit ? ` (${chart.unit})` : ''}, every reading over time, for: ${chart.series.map(x => `${x.name} (${x.points.length} readings)`).join('; ')}. Refer to it as "the chart below"; never write a "CHART:" line yourself, and don't describe points that aren't in the DATA.` : ''}`
 }
 
+// GET /api/ai/my-quota — Ask Water questions left today, for the bubble next to
+// the input. Signed-in users by account, visitors by (hashed) IP, admins
+// unlimited. Read-only: never uses a question.
+router.get('/my-quota', async (req, res) => {
+  const userId = await softUserId(req)
+  if (req.aiAdmin) return res.json({ unlimited: true })
+  const L = guard.LIMITS()
+  const q = userId ? await guard.peek('ask:u:' + userId, L.askUser) : await guard.peek('ask:' + guard.ipKey(req), L.askAnon)
+  res.json({ ...q, signedIn: !!userId })
+})
+
 router.post('/ask', guard.askBurst, async (req, res) => {
   const started = Date.now()
   try {
@@ -271,7 +287,7 @@ router.post('/ask', guard.askBurst, async (req, res) => {
     }
 
     const L = guard.LIMITS()
-    const slot = await guard.reserve(userId
+    const slot = await guard.reserve(req.aiAdmin ? { unlimited: true } : userId
       ? { personalKey: 'ask:u:' + userId, personalLimit: L.askUser }
       : { personalKey: 'ask:' + guard.ipKey(req), personalLimit: L.askAnon })
     if (!slot.ok) {
@@ -322,6 +338,13 @@ router.post('/log', (req, res) => {
   res.json({ ok: true }) // fire-and-forget: never make the client wait
 })
 
+// Signed-in AI routes (/chat, /analyze) share the Ask Water per-account limit;
+// admins are unlimited.
+function signedInSlot(req) {
+  if (guard.isAdmin(req.user)) return guard.reserve({ unlimited: true })
+  return guard.reserve({ personalKey: 'ask:u:' + req.user.id, personalLimit: guard.LIMITS().askUser })
+}
+
 // POST /api/ai/chat
 router.post('/chat', requireAuth, async (req, res) => {
   try {
@@ -337,10 +360,12 @@ router.post('/chat', requireAuth, async (req, res) => {
       if (cached) return res.json({ reply: cached.response, cached: true })
     } catch {}
 
+    const slot = await signedInSlot(req)
+    if (!slot.ok) return res.json({ reply: "You've reached today's AI question limit. It resets at midnight UTC.", limited: true })
     const fullMessages = [{ role: 'system', content: SYSTEM }, ...messages]
     const result = await callAI(fullMessages)
 
-    if (!result) return res.json({ reply: "I'm having a moment — please try again! In the meantime, check out our Resources section for water quality guides." })
+    if (!result) { await slot.release(); return res.json({ reply: "I'm having a moment — please try again! In the meantime, check out our Resources section for water quality guides." }) }
 
     try { db.prepare('INSERT OR REPLACE INTO ai_cache (query_hash, response) VALUES (?, ?)').run(cacheKey, result.text) } catch {}
 
@@ -357,7 +382,10 @@ router.post('/analyze', requireAuth, async (req, res) => {
   try {
     const { stats, filename } = req.body
     const prompt = `Analyze this water quality dataset "${filename}":\n${JSON.stringify(stats)}\n\nProvide: 1) Key findings with specific numbers 2) How the values compare with typical surface-water conditions for aquatic life (say which reference you use; do not judge drinking-water safety) 3) Potential concerns, including any values that look like data-entry or unit errors 4) Recommended next steps. Use short markdown headings and bullets. Only cite numbers that appear in the data.`
+    const slot = await signedInSlot(req)
+    if (!slot.ok) return res.status(429).json({ error: "You've reached today's AI question limit. It resets at midnight UTC." })
     const result = await callAI([{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }])
+    if (!result) await slot.release()
     res.json({ analysis: result?.text || 'Analysis unavailable.' })
     logAiPrompt({ userId: req.user?.id, source: 'analyze-dataset', prompt: `[dataset: ${filename}]`, label: `Dataset: ${filename}`, provider: result?.model, ok: !!result, response: result?.text })
   } catch {
