@@ -95,6 +95,78 @@ router.get('/:id/stats', requireAuth, async (req, res) => {
   })
 })
 
+// GET /api/users/me/profile-summary
+// The Profile page: real counts, real recent activity and achievements
+// computed from those counts. Everything comes from the database; a count the
+// app doesn't have is simply not shown. (The page used to show the same
+// made-up activity, XP and achievements to every user.)
+router.get('/me/profile-summary', requireAuth, async (req, res) => {
+  const uid = req.user.id
+  const n = (r, k = 'c') => parseInt(r?.[k] ?? 0, 10) || 0
+  const safe = (p, d) => p.catch(e => { console.log('[profile-summary]', e.message); return d })
+  try {
+    const [pts, obs, obsSites, quizDone, quizBest, posts, comments, projects, datasets, aiQs, aiAnalyses, bookmarks, watches,
+      recentObs, recentQuiz, recentPosts, recentProjects, recentDatasets, recentGames] = await Promise.all([
+      safe(db.get('SELECT COALESCE(SUM(points),0) AS c FROM leaderboard_points WHERE user_id=?', [uid]), null),
+      safe(db.get('SELECT COUNT(*) AS c FROM observations WHERE observer_id=?', [uid]), null),
+      safe(db.get('SELECT COUNT(DISTINCT site_id) AS c FROM observations WHERE observer_id=?', [uid]), null),
+      safe(db.get('SELECT COUNT(*) AS c FROM quiz_attempts WHERE user_id=? AND score IS NOT NULL', [uid]), null),
+      safe(db.get('SELECT MAX(score) AS c FROM quiz_attempts WHERE user_id=? AND score IS NOT NULL', [uid]), null),
+      safe(db.get('SELECT COUNT(*) AS c FROM posts WHERE user_id=?', [uid]), null),
+      safe(db.get('SELECT COUNT(*) AS c FROM comments WHERE user_id=?', [uid]), null),
+      safe(db.get('SELECT COUNT(*) AS c FROM research_projects WHERE created_by=?', [uid]), null),
+      safe(db.get('SELECT COUNT(*) AS c FROM project_datasets WHERE uploaded_by=?', [uid]), null),
+      safe(db.get('SELECT COUNT(*) AS c FROM ai_prompts WHERE user_id=?', [String(uid)]), null),
+      safe(db.get("SELECT COUNT(*) AS c FROM ai_prompts WHERE user_id=? AND source='analyze-dataset'", [String(uid)]), null),
+      safe(db.get('SELECT COUNT(*) AS c FROM resource_bookmarks WHERE user_id=?', [uid]), null),
+      safe(db.get('SELECT COUNT(*) AS c FROM alert_watches WHERE user_id=?', [uid]), null),
+      safe(db.all(`SELECT o.observed_at AS at, s.name AS site FROM observations o LEFT JOIN sites s ON s.id=o.site_id WHERE o.observer_id=? ORDER BY o.observed_at DESC LIMIT 10`, [uid]), []),
+      safe(db.all(`SELECT a.completed_at AS at, a.score, q.title FROM quiz_attempts a LEFT JOIN quizzes q ON q.id=a.quiz_id WHERE a.user_id=? AND a.score IS NOT NULL ORDER BY a.completed_at DESC LIMIT 10`, [uid]), []),
+      safe(db.all(`SELECT created_at AS at, content FROM posts WHERE user_id=? ORDER BY created_at DESC LIMIT 10`, [uid]), []),
+      safe(db.all(`SELECT created_at AS at, title FROM research_projects WHERE created_by=? ORDER BY created_at DESC LIMIT 10`, [uid]), []),
+      safe(db.all(`SELECT uploaded_at AS at, file_name FROM project_datasets WHERE uploaded_by=? ORDER BY uploaded_at DESC LIMIT 10`, [uid]), []),
+      safe(db.all(`SELECT completed_at AS at, game_name, score FROM game_scores WHERE user_id=? ORDER BY completed_at DESC LIMIT 10`, [uid]), []),
+    ])
+
+    const short = (t, k = 80) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > k ? s.slice(0, k - 1) + '…' : s }
+    const activity = [
+      ...recentObs.map(r => ({ type: 'observation', at: r.at, text: `Logged an observation${r.site ? ` at ${r.site}` : ''}` })),
+      ...recentQuiz.map(r => ({ type: 'quiz', at: r.at, text: `Completed quiz${r.title ? ` "${r.title}"` : ''}: score ${Math.round(r.score)}%` })),
+      ...recentPosts.map(r => ({ type: 'post', at: r.at, text: `Posted in Community${r.content ? `: ${short(r.content)}` : ''}` })),
+      ...recentProjects.map(r => ({ type: 'project', at: r.at, text: `Started project: ${short(r.title)}` })),
+      ...recentDatasets.map(r => ({ type: 'analysis', at: r.at, text: `Uploaded dataset ${short(r.file_name, 60)}` })),
+      ...recentGames.map(r => ({ type: 'game', at: r.at, text: `Played ${String(r.game_name || 'a game').replace(/[_-]+/g, ' ')}${r.score != null ? `: score ${r.score}` : ''}` })),
+    ].filter(a => a.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 20)
+
+    const c = {
+      points: n(pts), observations: n(obs), sitesObserved: n(obsSites), quizzesCompleted: n(quizDone),
+      bestQuizScore: quizBest?.c == null ? null : Math.round(Number(quizBest.c)),
+      posts: n(posts), comments: n(comments), projects: n(projects), datasets: n(datasets),
+      aiQuestions: n(aiQs), aiAnalyses: n(aiAnalyses), bookmarks: n(bookmarks), alertWatches: n(watches),
+    }
+    // Each achievement is earned only when the real count meets its rule.
+    const A = (key, label, desc, have, need) => ({ key, label, desc, earned: have >= need, progress: Math.min(have, need), need })
+    const achievements = [
+      A('first_drop', 'First Drop', '1st observation', c.observations, 1),
+      A('explorer', 'Explorer', 'Observations at 5 sites', c.sitesObserved, 5),
+      A('lab_rat', 'Lab Rat', 'First dataset uploaded', c.datasets, 1),
+      A('quiz_ace', 'Quiz Ace', 'A quiz score of 90%+', c.bestQuizScore != null && c.bestQuizScore >= 90 ? 1 : 0, 1),
+      A('field_expert', 'Field Expert', '50 observations', c.observations, 50),
+      A('rising_star', 'Rising Star', '500 points earned', c.points, 500),
+      A('team_player', 'Team Player', 'Start a project', c.projects, 1),
+      A('guardian', 'Guardian', 'Set up an alert watch', c.alertWatches, 1),
+      A('ai_power', 'AI Power User', '50 AI questions', c.aiQuestions, 50),
+      A('voice', 'Community Voice', '10 posts', c.posts, 10),
+      A('curator', 'Curator', 'Bookmark 10 resources', c.bookmarks, 10),
+      A('analyst', 'Analyst', '10 AI dataset analyses', c.aiAnalyses, 10),
+    ]
+    res.json({ counts: c, activity, achievements })
+  } catch (err) {
+    console.error('[users/me/profile-summary]', err.message)
+    res.status(500).json({ error: 'profile summary unavailable' })
+  }
+})
+
 // GET /api/users/me/activity-summary
 // Dashboard "Your Activity This Month" card. Returns the current user's
 // monthly points broken down by action category, their rank for the
