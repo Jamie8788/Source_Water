@@ -39,8 +39,8 @@ function XPBar({ points }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>Level {level} — Water Steward</span>
-        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{points} / {nextLevel} XP</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>Level {level}</span>
+        <span style={{ fontSize: 11, color: 'var(--text-muted)' }} title="Points from quizzes, games, resources and community activity (same as the Leaderboard)">{points} / {nextLevel} points</span>
       </div>
       <div style={{ height: 8, background: 'var(--border)', borderRadius: 99, overflow: 'hidden' }}>
         <div style={{ height: '100%', width: `${progress}%`, borderRadius: 99, background: 'linear-gradient(90deg,#6366f1,#14b8a6)', transition: 'width 0.8s cubic-bezier(0.4,0,0.2,1)', boxShadow: '0 0 8px rgba(99,102,241,0.4)' }}/>
@@ -73,34 +73,61 @@ function AchievementBadge({ icon: Icon, label, desc, earned, color }) {
   )
 }
 
-const MOCK_ACTIVITY = [
-  { type: 'observation', text: 'Logged field observation at Whitefish Lake (Turbidity: 3.2 NTU)', time: '2 hours ago', icon: Droplets, color: '#0ea5e9' },
-  { type: 'quiz', text: 'Completed "Watershed Knowledge" quiz — Score 87%', time: '1 day ago', icon: GraduationCap, color: '#f59e0b' },
-  { type: 'analysis', text: 'Ran water quality analysis on Q1_2025_samples.csv', time: '2 days ago', icon: BarChart2, color: '#6366f1' },
-  { type: 'post', text: 'Posted field update in Community: Spring melt observations near Garden River', time: '3 days ago', icon: MessageSquare, color: '#ec4899' },
-  { type: 'project', text: 'Joined project: Lake Superior Monitoring Initiative', time: '1 week ago', icon: FlaskConical, color: '#14b8a6' },
-  { type: 'achievement', text: 'Earned achievement: Field Expert (50 observations)', time: '1 week ago', icon: Award, color: '#f59e0b' },
-]
+// Icons/colours for real activity types and achievements. The data itself
+// comes from GET /api/users/me/profile-summary (real database counts).
+const ACTIVITY_STYLE = {
+  observation: { icon: Droplets, color: '#0ea5e9' },
+  quiz: { icon: GraduationCap, color: '#f59e0b' },
+  analysis: { icon: BarChart2, color: '#6366f1' },
+  post: { icon: MessageSquare, color: '#ec4899' },
+  project: { icon: FlaskConical, color: '#14b8a6' },
+  game: { icon: Zap, color: '#8b5cf6' },
+}
+const ACHIEVEMENT_STYLE = {
+  first_drop: { icon: Droplets, color: '#0ea5e9' }, explorer: { icon: MapPin, color: '#14b8a6' },
+  lab_rat: { icon: FlaskConical, color: '#6366f1' }, quiz_ace: { icon: GraduationCap, color: '#f59e0b' },
+  field_expert: { icon: Award, color: '#f97316' }, rising_star: { icon: Star, color: '#a855f7' },
+  team_player: { icon: Users, color: '#ec4899' }, guardian: { icon: Shield, color: '#ef4444' },
+  ai_power: { icon: Zap, color: '#8b5cf6' }, voice: { icon: MessageSquare, color: '#10b981' },
+  curator: { icon: Bookmark, color: '#0ea5e9' }, analyst: { icon: BarChart2, color: '#6366f1' },
+}
+const styledAch = (a) => ({ ...a, ...(ACHIEVEMENT_STYLE[a.key] || { icon: Award, color: '#64748b' }),
+  desc: a.earned || a.need <= 1 ? a.desc : `${a.desc} (${a.progress}/${a.need})` })
 
-const ACHIEVEMENTS = [
-  { icon: Droplets, label: 'First Drop', desc: '1st observation', color: '#0ea5e9', earned: true },
-  { icon: MapPin, label: 'Explorer', desc: '5 sites visited', color: '#14b8a6', earned: true },
-  { icon: FlaskConical, label: 'Lab Rat', desc: 'First analysis', color: '#6366f1', earned: true },
-  { icon: GraduationCap, label: 'Quiz Ace', desc: 'Score 90%+', color: '#f59e0b', earned: true },
-  { icon: Award, label: 'Field Expert', desc: '50 observations', color: '#f97316', earned: true },
-  { icon: Star, label: 'Rising Star', desc: '500 XP earned', color: '#a855f7', earned: true },
-  { icon: Users, label: 'Team Player', desc: 'Join a project', color: '#ec4899', earned: false },
-  { icon: Shield, label: 'Guardian', desc: 'Report an issue', color: '#ef4444', earned: false },
-  { icon: Zap, label: 'AI Power User', desc: '50 AI queries', color: '#8b5cf6', earned: false },
-  { icon: Globe, label: 'Ambassador', desc: 'Invite 5 users', color: '#10b981', earned: false },
-  { icon: Bookmark, label: 'Curator', desc: 'Bookmark 10 resources', color: '#0ea5e9', earned: false },
-  { icon: BarChart2, label: 'Analyst', desc: 'Run 10 analyses', color: '#6366f1', earned: false },
-]
+function timeAgo(at) {
+  const t = new Date(at).getTime()
+  if (!Number.isFinite(t)) return ''
+  const s = Math.max(0, (Date.now() - t) / 1000)
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`
+  if (s < 86400 * 30) return `${Math.round(s / 86400)} days ago`
+  return new Date(t).toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+function ActivityRow({ a, i, big }) {
+  const st = ACTIVITY_STYLE[a.type] || { icon: Activity, color: '#64748b' }
+  const Icon = st.icon
+  const box = big ? 34 : 30
+  return (
+    <div style={{ display: 'flex', gap: big ? 12 : 10, alignItems: 'flex-start', padding: big ? '12px 0' : '8px 0', borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}>
+      <div style={{ width: box, height: box, borderRadius: big ? 9 : 8, background: `${st.color}12`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+        <Icon style={{ width: big ? 15 : 13, height: big ? 15 : 13, color: st.color }}/>
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: big ? 13 : 12, color: 'var(--text)', lineHeight: 1.4 }}>{a.text}</div>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{timeAgo(a.at)}</div>
+      </div>
+    </div>
+  )
+}
+
+const Empty = ({ children }) => <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '10px 0', lineHeight: 1.5 }}>{children}</div>
 
 const ROLE_LABELS = {
   admin: { label: 'Administrator', color: '#6366f1', bg: 'rgba(99,102,241,0.1)' },
   researcher: { label: 'Researcher', color: '#14b8a6', bg: 'rgba(20,184,166,0.1)' },
   student: { label: 'Student', color: '#f59e0b', bg: 'rgba(245,158,11,0.1)' },
+  team: { label: 'SOURCE Water Team', color: '#0ea5e9', bg: 'rgba(14,165,233,0.1)' },
   community_member: { label: 'Community Member', color: '#10b981', bg: 'rgba(16,185,129,0.1)' },
 }
 
@@ -133,9 +160,24 @@ export default function Profile() {
     })
   }, [user])
 
-  const points = user?.total_points || 840
+  // Real profile data (counts, recent activity, achievements) from the server.
+  const [summary, setSummary] = useState(null)
+  const [summaryErr, setSummaryErr] = useState(false)
+  useEffect(() => {
+    if (!user) return
+    api.get('/users/me/profile-summary').then(r => setSummary(r.data)).catch(() => setSummaryErr(true))
+  }, [user?.id])
+  const counts = summary?.counts
+  const points = counts?.points ?? 0
   const level = Math.floor(points / 500) + 1
-  const roleInfo = ROLE_LABELS[user?.role] || ROLE_LABELS.community_member
+  const activity = summary?.activity || []
+  const achievements = (summary?.achievements || []).map(styledAch)
+  const earnedCount = achievements.filter(a => a.earned).length
+  const roleKey = user?.is_admin ? 'admin'
+    : /research/i.test(user?.role || '') ? 'researcher'
+    : /student/i.test(user?.role || '') ? 'student'
+    : /team member/i.test(user?.role || '') ? 'team' : 'community_member'
+  const roleInfo = ROLE_LABELS[roleKey] || ROLE_LABELS.community_member
 
   const save = async e => {
     e.preventDefault(); setSaving(true); setMsg('')
@@ -183,9 +225,6 @@ export default function Profile() {
                 <div style={{ width: 72, height: 72, borderRadius: '50%', background: 'linear-gradient(135deg,#6366f1,#14b8a6)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, fontWeight: 900, color: '#fff', border: '3px solid var(--card-bg)', boxShadow: '0 4px 20px rgba(99,102,241,0.35)' }}>
                   {user?.display_name?.[0]?.toUpperCase() || user?.username?.[0]?.toUpperCase() || '?'}
                 </div>
-                <button style={{ position: 'absolute', bottom: 0, right: 0, width: 22, height: 22, borderRadius: '50%', background: '#6366f1', border: '2px solid var(--card-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
-                  <Camera style={{ width: 10, height: 10, color: '#fff' }}/>
-                </button>
               </div>
               <div style={{ display: 'flex', gap: 8, paddingTop: 8 }}>
                 <button onClick={() => { setTab('settings'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
@@ -205,7 +244,7 @@ export default function Profile() {
               {user?.bio && <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6, lineHeight: 1.5, maxWidth: 500 }}>{user.bio}</p>}
               <div style={{ display: 'flex', gap: 14, marginTop: 8, fontSize: 12, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
                 {user?.location && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><MapPin style={{ width: 11, height: 11 }}/>{user.location}</span>}
-                <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Calendar style={{ width: 11, height: 11 }}/>Joined {user?.created_at ? new Date(user.created_at).toLocaleDateString('en-CA', { year: 'numeric', month: 'long' }) : 'January 2024'}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Calendar style={{ width: 11, height: 11 }}/>{user?.created_at ? `Joined ${new Date(user.created_at).toLocaleDateString('en-CA', { year: 'numeric', month: 'long' })}` : 'Join date not recorded'}</span>
               </div>
             </div>
 
@@ -217,12 +256,12 @@ export default function Profile() {
             {/* Quick stats */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 10 }}>
               {[
-                { label: 'Total XP', value: points, color: '#6366f1', icon: Zap },
-                { label: 'Level', value: level, color: '#a855f7', icon: Star },
-                { label: 'Observations', value: 47, color: '#14b8a6', icon: Droplets },
-                { label: 'Quiz Score', value: '87%', color: '#f59e0b', icon: GraduationCap },
-                { label: 'Projects', value: 3, color: '#10b981', icon: FlaskConical },
-                { label: 'Achievements', value: ACHIEVEMENTS.filter(a => a.earned).length, color: '#f97316', icon: Award },
+                { label: 'Points', value: counts ? points : '…', color: '#6366f1', icon: Zap },
+                { label: 'Level', value: counts ? level : '…', color: '#a855f7', icon: Star },
+                { label: 'Observations', value: counts ? counts.observations : '…', color: '#14b8a6', icon: Droplets },
+                { label: 'Best Quiz Score', value: !counts ? '…' : counts.bestQuizScore == null ? '—' : `${counts.bestQuizScore}%`, color: '#f59e0b', icon: GraduationCap },
+                { label: 'Projects', value: counts ? counts.projects : '…', color: '#10b981', icon: FlaskConical },
+                { label: 'Achievements', value: counts ? earnedCount : '…', color: '#f97316', icon: Award },
               ].map(s => (
                 <div key={s.label} style={{ background: `${s.color}08`, border: `1px solid ${s.color}18`, borderRadius: 10, padding: '10px 12px', textAlign: 'center' }}>
                   <s.icon style={{ width: 14, height: 14, color: s.color, margin: '0 auto 4px' }}/>
@@ -261,17 +300,10 @@ export default function Profile() {
                 <Activity style={{ width: 14, height: 14, color: '#6366f1' }}/> Recent Activity
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-                {MOCK_ACTIVITY.slice(0, 4).map((a, i) => (
-                  <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}>
-                    <div style={{ width: 30, height: 30, borderRadius: 8, background: `${a.color}12`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <a.icon style={{ width: 13, height: 13, color: a.color }}/>
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 12, color: 'var(--text)', lineHeight: 1.4 }}>{a.text}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{a.time}</div>
-                    </div>
-                  </div>
-                ))}
+                {summaryErr ? <Empty>Couldn't load your activity just now. Please refresh to try again.</Empty>
+                  : !summary ? <Empty>Loading…</Empty>
+                  : activity.length === 0 ? <Empty>No activity yet. Observations, quizzes, community posts, projects and games you do will show here.</Empty>
+                  : activity.slice(0, 4).map((a, i) => <ActivityRow key={i} a={a} i={i}/>)}
               </div>
               <button onClick={() => setTab('activity')}
                 style={{ marginTop: 10, width: '100%', padding: '7px 0', borderRadius: 9, background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.12)', color: '#818cf8', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
@@ -284,13 +316,13 @@ export default function Profile() {
                 <Award style={{ width: 14, height: 14, color: '#f59e0b' }}/> Achievements
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                {ACHIEVEMENTS.slice(0, 6).map((a, i) => (
+                {achievements.slice(0, 6).map((a, i) => (
                   <AchievementBadge key={i} {...a}/>
                 ))}
               </div>
               <button onClick={() => setTab('achievements')}
                 style={{ marginTop: 10, width: '100%', padding: '7px 0', borderRadius: 9, background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.12)', color: '#f59e0b', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-                All {ACHIEVEMENTS.length} Achievements
+                All {achievements.length} Achievements
               </button>
             </div>
           </div>
@@ -302,20 +334,13 @@ export default function Profile() {
             <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <Activity style={{ width: 15, height: 15, color: '#6366f1' }}/>
               <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>Activity History</span>
-              <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>{MOCK_ACTIVITY.length} actions</span>
+              <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>{activity.length} recent</span>
             </div>
             <div style={{ padding: '8px 18px' }}>
-              {MOCK_ACTIVITY.map((a, i) => (
-                <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: '12px 0', borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}>
-                  <div style={{ width: 34, height: 34, borderRadius: 9, background: `${a.color}12`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <a.icon style={{ width: 15, height: 15, color: a.color }}/>
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 13, color: 'var(--text)', lineHeight: 1.5 }}>{a.text}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{a.time}</div>
-                  </div>
-                </div>
-              ))}
+              {summaryErr ? <Empty>Couldn't load your activity just now. Please refresh to try again.</Empty>
+                : !summary ? <Empty>Loading…</Empty>
+                : activity.length === 0 ? <Empty>No activity yet. Observations, quizzes, community posts, projects and games you do will show here.</Empty>
+                : activity.map((a, i) => <ActivityRow key={i} a={a} i={i} big/>)}
             </div>
           </div>
         )}
@@ -325,14 +350,14 @@ export default function Profile() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <div style={{ flex: 1, background: 'var(--border)', height: 8, borderRadius: 99, overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${(ACHIEVEMENTS.filter(a => a.earned).length / ACHIEVEMENTS.length) * 100}%`, background: 'linear-gradient(90deg,#f59e0b,#f97316)', borderRadius: 99, transition: 'width 0.8s' }}/>
+                <div style={{ height: '100%', width: `${achievements.length ? (earnedCount / achievements.length) * 100 : 0}%`, background: 'linear-gradient(90deg,#f59e0b,#f97316)', borderRadius: 99, transition: 'width 0.8s' }}/>
               </div>
               <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', flexShrink: 0 }}>
-                {ACHIEVEMENTS.filter(a => a.earned).length} / {ACHIEVEMENTS.length} earned
+                {earnedCount} / {achievements.length} earned
               </span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 10 }}>
-              {ACHIEVEMENTS.map((a, i) => <AchievementBadge key={i} {...a}/>)}
+              {achievements.map((a, i) => <AchievementBadge key={i} {...a}/>)}
             </div>
           </div>
         )}
